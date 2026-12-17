@@ -150,16 +150,39 @@ function importStudents(file) {
   const r = new FileReader();
   r.onload = e => {
     const wb = XLSX.read(e.target.result, { type:'array' });
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval:'' });
-    let add = 0, skip = 0;
-    rows.forEach(o => {
-      const k = {}; Object.keys(o).forEach(x => k[x.toLowerCase().replace(/[^a-z]/g, '')] = o[x]);
-      const roll = String(k.roll || k.rollno || k.rollnumber || '').trim(), name = String(k.name || k.studentname || '').trim();
-      if (!roll || !name || db.students.some(s => s.roll === roll)) { skip++; return; }
-      db.students.push({ roll, name, batch:String(k.batch || ''), email:String(k.email || ''), phone:String(k.phone || k.mobile || ''), cgpa:String(k.cgpa || ''), backlogs:String(k.backlogs || ''), status:STATUSES.includes(k.status) ? k.status : 'Not registered' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:'' });
+    const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const find = (hdr, keys, not) => hdr.findIndex((h, i) => i !== not && keys.some(k => h.includes(k)));
+    let hi = -1, c = {};
+    for (let i = 0; i < Math.min(rows.length, 25); i++) {
+      const hdr = rows[i].map(norm);
+      const roll = find(hdr, ['roll', 'enrol', 'regno', 'registration', 'regd', 'studentid', 'admno', 'admissionno', 'seatno', 'prn']);
+      const name = find(hdr, ['name'], roll);
+      if (roll >= 0 && name >= 0) {
+        hi = i;
+        c = { roll, name, batch:find(hdr, ['batch', 'academicyear', 'year']), email:find(hdr, ['email', 'mail']), phone:find(hdr, ['phone', 'mobile', 'contact']),
+          cgpa:find(hdr, ['cgpa', 'gpa']), backlogs:find(hdr, ['backlog', 'arrear', 'kt']), status:find(hdr, ['status']) };
+        break;
+      }
+    }
+    if (hi < 0) {
+      const seen = (rows.find(x => x.some(v => String(v).trim())) || []).filter(v => String(v).trim()).join(', ');
+      alert('Could not find a Roll column and a Name column.\n\nColumns seen: ' + (seen || 'none') + '\n\nRename the headers to include "Roll" and "Name" and try again.');
+      return;
+    }
+    const val = (row, i) => i >= 0 ? String(row[i] ?? '').trim() : '';
+    let add = 0, dup = 0, bad = 0;
+    rows.slice(hi + 1).forEach(row => {
+      if (!row.some(v => String(v).trim())) return;
+      const roll = val(row, c.roll), name = val(row, c.name);
+      if (!roll || !name) { bad++; return; }
+      if (db.students.some(s => s.roll === roll)) { dup++; return; }
+      const st = val(row, c.status);
+      db.students.push({ roll, name, batch:val(row, c.batch), email:val(row, c.email), phone:val(row, c.phone), cgpa:val(row, c.cgpa), backlogs:val(row, c.backlogs), status:STATUSES.includes(st) ? st : 'Not registered' });
       add++;
     });
-    save(); render(); alert(add + ' students imported, ' + skip + ' skipped (missing or duplicate roll no).');
+    save(); render();
+    alert(add + ' students imported.\n' + dup + ' skipped as duplicate roll numbers.\n' + bad + ' skipped for a missing roll number or name.');
   };
   r.readAsArrayBuffer(file);
 }
