@@ -133,7 +133,7 @@ const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
+const ui = { div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -464,21 +464,23 @@ function vMine() {
 
 /* ---------- Coordinator: dashboard ---------- */
 function vDash() {
-  const n = db.students.length;
-  const by = s => db.students.filter(x => x.status === s).length;
-  let h = `<div class="grid">
+  const ds = ui.ddiv === 'All' ? db.students : db.students.filter(x => x.batch === ui.ddiv), dset = new Set(ds.map(x => x.roll));
+  const n = ds.length;
+  const by = s => ds.filter(x => x.status === s).length;
+  let h = divChips(ui.ddiv, "ui.ddiv=this.dataset.d;render()", d => d === 'All' ? db.students.length : db.students.filter(s => s.batch === d).length) + `<div class="grid">
     <div class="stat"><i class="ic c1">${ico('users', 24)}</i><div><b>${n}</b><span>Students</span></div></div>
     <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${by('Placed')}</b><span>Placed</span></div></div>
     <div class="stat"><i class="ic c3">${ico('clock', 24)}</i><div><b>${by('Eligible') + by('In process')}</b><span>Eligible or in process</span></div></div>
     <div class="stat"><i class="ic c4">${ico('book', 24)}</i><div><b>${db.modules.length}</b><span>Training modules</span></div></div></div>`;
-  const pend = db.internships.filter(i => ['Submitted', 'Under verification'].includes(i.status)).length;
+  const pend = db.internships.filter(i => dset.has(i.roll) && ['Submitted', 'Under verification'].includes(i.status)).length;
   h += `<div class="grid">
     <div class="stat" style="cursor:pointer" onclick="ui.itab='apps';ui.ifilter='Pending';setView('internships')"><i class="ic c3">${ico('briefcase', 24)}</i><div><b>${pend}</b><span>Internship applications to review</span></div></div>
-    <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${db.students.filter(x => x.batchType === 'OJT').length}</b><span>Students in the OJT batch</span></div></div></div>`;
+    <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${ds.filter(x => x.batchType === 'OJT').length}</b><span>Students in the OJT batch</span></div></div></div>`;
   h += `<div class="card"><h2>Placement status</h2>` + (n ? wrap(`<table><tr>${STATUSES.map(s => `<th>${s}</th>`).join('')}</tr><tr>${STATUSES.map(s => `<td><b style="font-size:20px">${by(s)}</b></td>`).join('')}</tr></table>`) : empty('No students yet. Add or import them under Students.')) + `</div>`;
+  if (divList().length > 1) h += `<div class="card"><h2>Division-wise summary</h2>` + wrap(`<table><tr><th>Division</th><th>Students</th>${STATUSES.map(s => `<th>${s}</th>`).join('')}<th>OJT</th></tr>${divList().map(d => { const g = db.students.filter(x => x.batch === d); return `<tr><td><b>${esc(d)}</b></td><td>${g.length}</td>${STATUSES.map(s => `<td>${g.filter(x => x.status === s).length}</td>`).join('')}<td>${g.filter(x => x.batchType === 'OJT').length}</td></tr>`; }).join('')}</table>`) + `</div>`;
   h += `<div class="card"><h2>Students at risk</h2><div class="row"><label>Attendance below</label><input type="number" min="0" max="100" value="${ui.threshold}" onchange="ui.threshold=+this.value;render()"> <span class="mute">%</span></div>`;
   let rows = '';
-  db.modules.forEach(m => enrolled(m).forEach(s => {
+  db.modules.forEach(m => enrolled(m).filter(s => dset.has(s.roll)).forEach(s => {
     const a = attPct(m, s.roll), sc = avgScore(m, s.roll);
     if (a !== null && a < ui.threshold) rows += `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(m.name)}</td><td>${pbar(a)}</td><td>${sc === null ? '-' : sc + '%'}</td></tr>`;
   }));
@@ -579,9 +581,11 @@ function vInternC() {
 }
 function vApps() {
   const F = { Pending:['Submitted', 'Under verification'], Approved:['Approved'], Rejected:['Rejected'], Resubmit:['Resubmit'], Cancelled:['Cancelled'], All:null };
-  const cnt = k => F[k] ? db.internships.filter(i => F[k].includes(i.status)).length : db.internships.length;
-  const list = db.internships.filter(i => !F[ui.ifilter] || F[ui.ifilter].includes(i.status)).slice().reverse();
-  let h = `<div class="card"><div class="row">${Object.keys(F).map(k => `<button class="chip ${ui.ifilter === k ? 'on' : ''}" onclick="ui.ifilter='${k}';render()">${k} (${cnt(k)})</button>`).join('')}</div>`;
+  const divOf = i => ((db.students.find(x => x.roll === i.roll) || {}).batch) || '';
+  const base = db.internships.filter(i => ui.idiv === 'All' || divOf(i) === ui.idiv);
+  const cnt = k => F[k] ? base.filter(i => F[k].includes(i.status)).length : base.length;
+  const list = base.filter(i => !F[ui.ifilter] || F[ui.ifilter].includes(i.status)).slice().reverse();
+  let h = `<div class="card">` + divChips(ui.idiv, "ui.idiv=this.dataset.d;render()", d => d === 'All' ? db.internships.length : db.internships.filter(i => divOf(i) === d).length) + `<div class="row">${Object.keys(F).map(k => `<button class="chip ${ui.ifilter === k ? 'on' : ''}" onclick="ui.ifilter='${k}';render()">${k} (${cnt(k)})</button>`).join('')}</div>`;
   h += list.length ? `<div class="scroll"><table><tr><th>Student</th><th>Company</th><th>Role / start / stipend</th><th>Window</th><th>Status</th><th>Letter</th><th>Decision</th></tr>${list.map(i => {
     const st = db.students.find(x => x.roll === i.roll) || { name:i.roll, batchType:'' }, co = db.companies.find(c => c.name.trim().toLowerCase() === i.company.trim().toLowerCase());
     const b = (label, to, cls) => `<button class="btn ${cls || 'alt'}" style="padding:5px 10px;font-size:12.5px" data-i="${esc(i.id)}" data-to="${to}" onclick="decide(this.dataset.i,this.dataset.to)">${label}</button>`;
@@ -638,32 +642,41 @@ async function setCompany(id, v) { await q(sb.from('companies').update({ status:
 async function delCompany(id) { if (!confirm('Delete this company from the list?')) return; await q(sb.from('companies').delete().eq('id', id)); await loadAll(); render(); }
 
 /* ---------- Coordinator: students ---------- */
-function vStudents() {
+const divList = () => [...new Set(db.students.map(s => s.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric:true }));
+const PAGE = 50;
+const divChips = (cur, setter, rows) => `<div class="row" style="margin-bottom:10px"><span class="mute" style="font-size:13px;font-weight:600">Division</span>${['All', ...divList()].map(d => `<button class="chip ${cur === d ? 'on' : ''}" data-d="${esc(d)}" onclick="${setter}">${esc(d)} <span style="opacity:.7;font-size:12px">${rows(d)}</span></button>`).join('')}</div>`;
+function filteredStudents() {
   const qq = ui.q.toLowerCase();
-  const list = db.students.filter(s => !qq || (s.roll + s.name + s.batch + s.enrolment).toLowerCase().includes(qq));
-  let h = `<div class="card"><h2>Add student</h2><div class="row">
-    <input id="s_roll" placeholder="Roll no"><input id="s_name" placeholder="Name"><input id="s_batch" list="batches" placeholder="Batch (e.g. 2022-27)">${batchList()}
-    <input id="s_email" placeholder="Email"><input id="s_phone" placeholder="Phone">
-    <input id="s_cgpa" type="number" step="0.01" placeholder="CGPA"><input id="s_back" type="number" placeholder="Backlogs">
-    <button class="btn" onclick="addStudent()">Add</button></div>
-    </div>
-  <div class="card"><h2>Upload student list</h2>
-    <p class="mute" style="margin-top:0">One Excel file with these columns: <b>Sr No, Divisions, Roll No., Enrolment Number, Name, Contact No., email</b>. Title rows above the header are fine. Students already in the portal (same roll number) are skipped.</p>
-    <div class="row"><label class="btn" style="cursor:pointer">Upload student list (Excel)<input id="s_file" type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="importStudents(this.files[0]);this.value=''"></label>
-    <button class="btn alt" onclick="downloadFormat()">Download blank format</button></div></div>
-  <div class="card"><h2>Students (${list.length})</h2>
-  <div class="row"><input placeholder="Search roll, name, batch or enrolment" value="${esc(ui.q)}" oninput="ui.q=this.value;renderKeep(this)"></div>`;
-  h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Enrolment no.</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th></th></tr>` +
-    list.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(s.batch)}${s.batchType === 'OJT' ? ' <span class="pill">OJT</span>' : ''}</td><td>${esc(s.enrolment)}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
-      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">No email</span>')}</td>
-      <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-      <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>` : empty('No students found.');
-  return h + `</div>`;
+  return db.students.filter(s => (ui.div === 'All' || s.batch === ui.div) && (ui.sstat === 'All' || s.status === ui.sstat) && (ui.sacc === 'All' || (ui.sacc === 'Linked' ? s.linked : !s.linked)) &&
+    (!qq || (s.roll + ' ' + s.name + ' ' + s.batch + ' ' + s.enrolment + ' ' + s.phone).toLowerCase().includes(qq)));
 }
-function downloadFormat() {
-  const ws = XLSX.utils.aoa_to_sheet([['Sr No', 'Divisions', 'Roll No.', 'Enrolment Number', 'Name', 'Contact No.', 'email'], [1, 'A', 'A01', '24004501210001', 'SURNAME FIRSTNAME FATHERNAME', '9999999999', 'student@example.com']]);
-  ws['!cols'] = [8, 11, 10, 20, 34, 14, 28].map(w => ({ wch:w }));
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Students'); XLSX.writeFile(wb, 'student-list-format.xlsx');
+function setFilter(k, v) { ui[k] = v; ui.page = 0; render(); }
+function vStudents() {
+  const list = filteredStudents(), pages = Math.max(1, Math.ceil(list.length / PAGE));
+  if (ui.page >= pages) ui.page = pages - 1;
+  const rows = list.slice(ui.page * PAGE, ui.page * PAGE + PAGE), filtered = ui.div !== 'All' || ui.sstat !== 'All' || ui.sacc !== 'All' || ui.q;
+  let h = `<div class="card"><div class="row" style="margin-bottom:12px"><button class="btn" onclick="document.getElementById('s_file').click()">Upload student list (Excel)</button>
+    <button class="btn alt" onclick="ui.showAdd=!ui.showAdd;render()">${ui.showAdd ? 'Close' : 'Add one student'}</button>
+    <input id="s_file" type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="importStudents(this.files[0]);this.value=''">
+    <a class="lnk" onclick="downloadFormat()">Download blank format</a></div>
+    <p class="mute" style="margin:0;font-size:13px">Excel columns: Sr No, Divisions, Roll No., Enrolment Number, Name, Contact No., email. Students already in the portal (same roll number) are skipped.</p>
+    ${ui.showAdd ? `<div class="row" style="margin-top:14px"><input id="s_roll" placeholder="Roll no"><input id="s_name" placeholder="Name"><input id="s_batch" list="batches" placeholder="Division (e.g. A)">${batchList()}
+    <input id="s_email" placeholder="Email"><input id="s_phone" placeholder="Phone"><input id="s_cgpa" type="number" step="0.01" placeholder="CGPA"><input id="s_back" type="number" placeholder="Backlogs">
+    <button class="btn" onclick="addStudent()">Add</button></div>` : ''}</div>
+  <div class="card"><h2>Students <span class="pill">${list.length}${filtered ? ' of ' + db.students.length : ''}</span></h2>`;
+  h += divChips(ui.div, "setFilter('div',this.dataset.d)", d => d === 'All' ? db.students.length : db.students.filter(s => s.batch === d).length);
+  h += `<div class="row"><input placeholder="Search roll, name, enrolment or phone" value="${esc(ui.q)}" oninput="ui.q=this.value;ui.page=0;renderKeep(this)" style="min-width:310px">
+    <select onchange="setFilter('sstat',this.value)"><option value="All">Any placement status</option>${STATUSES.map(x => `<option ${ui.sstat === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <select onchange="setFilter('sacc',this.value)">${['All', 'Linked', 'Not linked'].map(x => `<option value="${x}" ${ui.sacc === x ? 'selected' : ''}>${x === 'All' ? 'Any account' : x === 'Linked' ? 'Has a linked account' : 'No linked account'}</option>`).join('')}</select>
+    ${filtered ? `<a class="lnk" onclick="ui.div='All';ui.sstat='All';ui.sacc='All';ui.q='';ui.page=0;render()">Clear filters</a>` : ''}</div>`;
+  h += rows.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Division</th><th>Contact</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th></th></tr>` +
+    rows.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name, s.enrolment)}</td><td>${esc(s.batch)}${s.batchType === 'OJT' ? ' <span class="pill">OJT</span>' : ''}</td><td>${esc(s.phone)}${s.email ? '<br><span class="mute" style="font-size:12px">' + esc(s.email) + '</span>' : ''}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
+      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">Not linked</span>')}</td>
+      <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+      <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>
+    <div class="row" style="margin:12px 0 0;justify-content:space-between"><span class="mute" style="font-size:13px">Showing ${ui.page * PAGE + 1} to ${ui.page * PAGE + rows.length} of ${list.length}</span>
+    <span class="row" style="margin:0"><button class="btn alt" ${ui.page === 0 ? 'disabled' : ''} onclick="ui.page--;render()">Previous</button><span class="mute" style="font-size:13px">Page ${ui.page + 1} of ${pages}</span><button class="btn alt" ${ui.page >= pages - 1 ? 'disabled' : ''} onclick="ui.page++;render()">Next</button></span></div>` : empty(db.students.length ? 'No student matches these filters.' : 'No students yet. Upload your Excel list above.');
+  return h + `</div>`;
 }
 function renderKeep(el) { const p = el.selectionStart; render(); const n = document.querySelector('input[placeholder^="Search"]'); n.focus(); n.setSelectionRange(p, p); }
 async function addStudent() {
