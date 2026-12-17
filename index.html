@@ -293,6 +293,14 @@ function renderLogin() {
     form = `<h2>Reset your password</h2><p class="sub">Enter your email and we will send you a code to choose a new password.</p>
       <input id="f_email" type="email" placeholder="Email" onkeydown="if(event.key==='Enter')doForgot()">
       <div class="row"><button class="btn" onclick="doForgot()">Send code</button><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back</button></div>`;
+  } else if (ui.authView === 'signup' && stu) {
+    form = `<h2>Create your account</h2><p class="sub">Use your own email. The placement cell will link your account to your student record.</p>
+      <input id="g_name" placeholder="Full name">
+      <input id="g_roll" placeholder="Roll number / enrollment number">
+      <input id="g_email" type="email" placeholder="Email" autocomplete="username">
+      <input id="g_pass" type="password" placeholder="Password (at least 6 characters)" autocomplete="new-password">
+      <input id="g_pass2" type="password" placeholder="Repeat password" autocomplete="new-password" onkeydown="if(event.key==='Enter')doStudentSignup()">
+      <div class="row"><button class="btn" onclick="doStudentSignup()">Create account</button><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back</button></div>`;
   } else if (ui.authView === 'code') {
     form = `<h2>Enter your code</h2><p class="sub">We sent a code to <b>${esc(ui.resetEmail)}</b>. Check your inbox and spam folder. It can take a minute or two.</p>
       <input id="r_code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email">
@@ -312,7 +320,7 @@ function renderLogin() {
       <input id="l_pass" type="password" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
       <div class="between"><span></span><a class="lnk" onclick="ui.authView='forgot';renderLogin()">Forgot password?</a></div>
       <div class="row"><button class="btn" onclick="doLogin()">Sign in</button>${stu ? '' : '<button class="btn alt" onclick="doSignup()">Create account</button>'}</div>
-      <p class="mute" style="font-size:12.5px">${stu ? 'Do not have a login yet? Ask the placement cell to create one for you.' : 'Trainers: create an account, then ask the coordinator to set your role to Trainer.'}</p>`;
+      <p class="mute" style="font-size:13px">${stu ? 'New student? <a class="lnk" onclick="ui.authView=\'signup\';renderLogin()">Create your account</a>' : 'Trainers: create an account, then ask the coordinator to set your role to Trainer.'}</p>`;
   }
   document.getElementById('app').innerHTML = `<div class="guestwrap"><div class="hero"><div class="logo"><img src="assets/logo.png" alt="University logo"></div>
     <h1>IMCA Placement and Training Portal</h1><p>One place for training classes, attendance, scores and placement drives.</p>
@@ -331,6 +339,16 @@ async function doSignup() {
   const { data, error } = await sb.auth.signUp({ email, password, options:{ data:{ full_name:val('l_name') } } });
   if (error) return alert(error.message);
   if (data.session) { try { await enter(data.user, ui.mode); } catch (e) { alert(e.message); } }
+  else alert('Account created. Check your email to confirm it, then sign in.');
+}
+async function doStudentSignup() {
+  const name = val('g_name'), roll = val('g_roll'), email = val('g_email'), p = document.getElementById('g_pass').value, p2 = document.getElementById('g_pass2').value;
+  if (!name || !roll || !email) return alert('Enter your full name, roll number and email.');
+  if (p.length < 6) return alert('The password must be at least 6 characters.');
+  if (p !== p2) return alert('The two passwords do not match.');
+  const { data, error } = await sb.auth.signUp({ email, password:p, options:{ data:{ full_name:name, roll_no:roll } } });
+  if (error) return alert(error.message);
+  if (data.session) { try { await enter(data.user, 'student'); } catch (e) { alert(e.message); } }
   else alert('Account created. Check your email to confirm it, then sign in.');
 }
 async function doForgot() {
@@ -420,7 +438,7 @@ async function changePass() {
 /* ---------- Student: my records ---------- */
 function vMine() {
   const s = db.students[0];
-  if (!s) return `<div class="card"><h2>Waiting for the placement cell</h2><p>Your account is created, but it is not linked to your student record yet. Tell the placement coordinator you have signed up with this email: <b>${esc(me.email)}</b>. After they link it, reload this page.</p><button class="btn" onclick="refresh()">Check again</button></div>`;
+  if (!s) return `<div class="card"><h2>Waiting for the placement cell</h2><p>Your account is created, but it is not linked to your student record yet. The placement cell will check it and link it. Signed up as <b>${esc(me.email)}</b>${me.claimed_roll ? ' with roll number <b>' + esc(me.claimed_roll) + '</b>' : ''}. Once they have linked it, press the button below.</p><button class="btn" onclick="refresh()">Check again</button></div>`;
   let h = `<div class="grid">
     <div class="stat"><i class="ic c1">${ico('user')}</i><div><b style="font-size:19px">${esc(s.name)}</b><span>Roll ${esc(s.roll)}</span></div></div>
     <div class="stat"><i class="ic c4">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batch || '-')}</b><span>Batch</span></div></div>
@@ -550,12 +568,13 @@ function vUsers() {
         const st = byRoll[u.roll];
         link = `<span class="pill" style="background:#e6f8f0;color:#0b7a53">${esc(st ? st.name : 'Roll')} (${esc(u.roll)})</span> <button class="btn del" data-u="${u.id}" onclick="unlinkUser(this.dataset.u)">Unlink</button>`;
       } else {
-        const sug = free.find(s => s.email && s.email.toLowerCase() === String(u.email || '').toLowerCase());
-        link = `<input id="lk_${u.id}" list="freeStudents" placeholder="Type roll or name" value="${sug ? esc(sug.roll + ' - ' + sug.name) : ''}" style="width:220px"> <button class="btn" data-u="${u.id}" onclick="linkUser(this.dataset.u)">Link</button>${sug ? ' <span class="mute" style="font-size:12px">email matches a record</span>' : ''}`;
+        const cr = String(u.claimed_roll || '').trim().toLowerCase();
+        const sug = free.find(s => cr && s.roll.toLowerCase() === cr) || free.find(s => s.email && s.email.toLowerCase() === String(u.email || '').toLowerCase());
+        link = `<input id="lk_${u.id}" list="freeStudents" placeholder="Type roll or name" value="${sug ? esc(sug.roll + ' - ' + sug.name) : ''}" style="width:220px"> <button class="btn" data-u="${u.id}" onclick="linkUser(this.dataset.u)">Link</button>${sug ? ' <span class="mute" style="font-size:12px">suggested match</span>' : ''}`;
       }
     }
     const rst = u.id === me.id ? '' : `<button class="btn alt" style="padding:6px 12px;font-size:13px" data-u="${u.id}" onclick="resetPassword(this.dataset.u)">Reset password</button>`;
-    return `<tr><td>${person(u.full_name || u.email)}</td><td>${esc(u.email)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
+    return `<tr><td>${person(u.full_name || u.email, u.claimed_roll ? 'Says roll: ' + u.claimed_roll : '')}</td><td>${esc(u.email)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
       `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td><td>${link}</td><td>${rst}</td></tr>`;
   }).join('');
   return `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +

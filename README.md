@@ -45,3 +45,6 @@ If the coordinator forgets their own password: Supabase dashboard, Authenticatio
 
 - Never put the Supabase `service_role` key or the database password in this repo.
 - Do not store real student data in the repo; it belongs in the database.
+
+## Student self sign-up
+Students open the main link and press **Create your account** (name, roll number, email, password). Their roll number is saved only as a hint (`profiles.claimed_roll`). They see "Waiting for the placement cell" until the coordinator links them on the **Users** page (the claimed roll is suggested there). Run `supabase/patch-3-student-signup.sql` once on an existing database.

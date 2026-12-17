@@ -8,7 +8,8 @@ create table public.profiles (
   role text not null default 'student' check (role in ('coordinator','trainer','student')),
   full_name text,
   email text,
-  roll text
+  roll text,
+  claimed_roll text
 );
 
 create table public.students (
@@ -165,8 +166,8 @@ create function public.handle_new_user() returns trigger language plpgsql securi
 declare r text;
 begin
   select case when exists (select 1 from public.profiles) then 'student' else 'coordinator' end into r;
-  insert into public.profiles (id, role, full_name, email, roll)
-    values (new.id, r, coalesce(new.raw_user_meta_data->>'full_name', ''), new.email, null);
+  insert into public.profiles (id, role, full_name, email, roll, claimed_roll)
+    values (new.id, r, coalesce(new.raw_user_meta_data->>'full_name', ''), new.email, null, nullif(trim(coalesce(new.raw_user_meta_data->>'roll_no', '')), ''));
   return new;
 end $$;
 
