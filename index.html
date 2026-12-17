@@ -172,6 +172,35 @@ function avgScore(m, roll) {
   return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
 }
 
+/* ---------- Coordinator actions that need the server ---------- */
+async function adminCall(body) {
+  const { data } = await sb.auth.getSession();
+  const token = data.session && data.session.access_token;
+  let res, out = {};
+  try {
+    res = await fetch('/api/admin', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + token }, body:JSON.stringify(body) });
+    out = await res.json();
+  } catch (e) { alert('Could not reach the server. Check your connection and try again.'); throw e; }
+  if (!res.ok) { alert(out.error || 'Something went wrong.'); throw new Error(out.error || 'failed'); }
+  return out;
+}
+function showCredentials(title, email, password) {
+  window.prompt(title + '\n\nEmail: ' + email + '\n\nCopy the temporary password below and give it to the person. It is shown only once. They should change it on the Account page.', password);
+}
+async function resetPassword(id) {
+  const u = db.users.find(x => x.id === id);
+  if (!confirm('Reset the password for ' + (u ? u.email : 'this user') + '? Their old password will stop working.')) return;
+  const r = await adminCall({ action:'reset_password', user_id:id });
+  showCredentials('Password reset', r.email, r.password);
+}
+async function createLogin(roll) {
+  const s = db.students.find(x => x.roll === roll);
+  if (!confirm('Create a login for ' + s.name + ' (' + s.email + ')? You will get a temporary password to give them.')) return;
+  const r = await adminCall({ action:'create_login', roll });
+  await loadAll(); render();
+  showCredentials('Login created for ' + s.name, r.email, r.password);
+}
+
 /* ---------- Database helpers ---------- */
 // Errors are already shown to the user by q(); stop the browser logging them again as unhandled.
 window.addEventListener('unhandledrejection', e => e.preventDefault());
@@ -253,7 +282,11 @@ function renderLogin() {
   document.getElementById('who').innerHTML = '';
   const stu = ui.mode === 'student';
   let form;
-  if (ui.authView === 'forgot') {
+  if (ui.authView === 'forgot' && !CFG.emailReset) {
+    form = `<h2>Forgot your password?</h2><p class="sub">Ask the placement coordinator to reset it for you. They will give you a temporary password.</p>
+      <p class="mute" style="font-size:13.5px">After signing in with the temporary password, open <b>Account</b> in the menu and choose your own new password.</p>
+      <div class="row"><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back to sign in</button></div>`;
+  } else if (ui.authView === 'forgot') {
     form = `<h2>Reset your password</h2><p class="sub">Enter your email and we will send you a code to choose a new password.</p>
       <input id="f_email" type="email" placeholder="Email" onkeydown="if(event.key==='Enter')doForgot()">
       <div class="row"><button class="btn" onclick="doForgot()">Send code</button><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back</button></div>`;
@@ -444,7 +477,7 @@ function vStudents() {
   <div class="row"><input placeholder="Search roll, name or batch" value="${esc(ui.q)}" oninput="ui.q=this.value;renderKeep(this)"></div>`;
   h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th></th></tr>` +
     list.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(s.batch)}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
-      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : '<span class="mute">Not linked</span>'}</td>
+      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">No email</span>')}</td>
       <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
       <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>` : empty('No students found.');
   return h + `</div>`;
@@ -520,11 +553,12 @@ function vUsers() {
         link = `<input id="lk_${u.id}" list="freeStudents" placeholder="Type roll or name" value="${sug ? esc(sug.roll + ' - ' + sug.name) : ''}" style="width:220px"> <button class="btn" data-u="${u.id}" onclick="linkUser(this.dataset.u)">Link</button>${sug ? ' <span class="mute" style="font-size:12px">email matches a record</span>' : ''}`;
       }
     }
+    const rst = u.id === me.id ? '' : `<button class="btn alt" style="padding:6px 12px;font-size:13px" data-u="${u.id}" onclick="resetPassword(this.dataset.u)">Reset password</button>`;
     return `<tr><td>${person(u.full_name || u.email)}</td><td>${esc(u.email)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
-      `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td><td>${link}</td></tr>`;
+      `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td><td>${link}</td><td>${rst}</td></tr>`;
   }).join('');
   return `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +
-    (db.users.length ? `<datalist id="freeStudents">${free.map(s => `<option value="${esc(s.roll)} - ${esc(s.name)}"></option>`).join('')}</datalist><div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked student record</th></tr>${rows}</table></div>` : empty('No users.')) + `</div>`;
+    (db.users.length ? `<datalist id="freeStudents">${free.map(s => `<option value="${esc(s.roll)} - ${esc(s.name)}"></option>`).join('')}</datalist><div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked student record</th><th></th></tr>${rows}</table></div>` : empty('No users.')) + `</div>`;
 }
 async function linkUser(id) {
   const roll = document.getElementById('lk_' + id).value.split(' - ')[0].trim();

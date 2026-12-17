@@ -28,6 +28,19 @@ Web portal for the IMCA placement cell: students, training modules (aptitude and
 
 Existing projects: run `supabase/patch-2-security.sql` once in the SQL Editor (fixes trainer visibility and removes automatic email linking).
 
+## Password resets and student logins (no email needed)
+
+Supabase's built-in email only reaches a few addresses, so the coordinator manages passwords:
+
+- Users page, Reset password: gives the user a temporary password (shown once). They change it on the Account page.
+- Students page, Create login: creates a confirmed account from the student's email, links it to their record and shows a temporary password.
+
+These use `api/admin.js` on Vercel and need one environment variable, `SUPABASE_SERVICE_ROLE_KEY` (the Supabase secret key). Set it in Vercel, Settings, Environment Variables, then redeploy. Never put it in the code or share it.
+
+To let people reset by email instead, set up custom SMTP in Supabase, edit the Reset Password email template to show `{{ .Token }}`, then set `emailReset: true` in `config.js`.
+
+If the coordinator forgets their own password: Supabase dashboard, Authentication, Users, open your user, Send password recovery (needs Site URL set under URL Configuration).
+
 ## Notes
 
 - Never put the Supabase `service_role` key or the database password in this repo.
