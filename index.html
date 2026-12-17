@@ -106,7 +106,7 @@
   .toast { background:#1b1f3b; color:#fff; padding:13px 16px; border-radius:14px; box-shadow:0 14px 36px rgba(0,0,0,.28); white-space:pre-line; animation:rise .3s ease both; font-size:14px; border-left:4px solid #818cf8; }
   .toast.err { border-left-color:#fb7185; }
 
-  .sheet { background:#fff; color:#111; border:1px solid var(--line); border-radius:14px; padding:30px 32px; max-width:1020px; box-shadow:var(--shadow); font-size:13px; }
+  .sheetwrap { overflow-x:auto; max-width:100%; } .sheet { min-width:860px; background:#fff; color:#111; border:1px solid var(--line); border-radius:14px; padding:30px 32px; max-width:1020px; box-shadow:var(--shadow); font-size:13px; }
   .sheet .rh { display:flex; align-items:center; justify-content:center; gap:18px; text-align:center; border-bottom:2px solid #111; padding-bottom:12px; }
   .sheet .rh img { width:74px; height:74px; object-fit:contain; } .sheet .rh .u { font-size:22px; font-weight:800; letter-spacing:.04em; } .sheet .rh div div { line-height:1.5; font-size:14px; }
   .sheet .rtitle { text-align:center; font-size:16px; letter-spacing:.03em; margin:14px 0 12px; text-transform:uppercase; }
@@ -120,8 +120,23 @@
     @page { size:A4 landscape; margin:10mm; }
     html, body { background:#fff !important; } aside, .page-h, .noprint, #toasts { display:none !important; }
     .shell { display:block !important; } main { padding:0 !important; } .enter { animation:none !important; }
-    .sheet { border:0; box-shadow:none; border-radius:0; padding:0; max-width:none; } .sheet tr { page-break-inside:avoid; } .sheet .sec, .sheet .sigs { page-break-inside:avoid; }
+    .sheetwrap { overflow:visible; } .sheet { min-width:0; border:0; box-shadow:none; border-radius:0; padding:0; max-width:none; } .sheet tr { page-break-inside:avoid; } .sheet .sec, .sheet .sigs { page-break-inside:avoid; }
     .sheet th, .sheet .tot td, .sheet table.meta td:nth-child(odd) { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
+
+  @media (max-width:700px) {
+    table.mcards, table.mcards tbody { display:block; width:100%; min-width:0; }
+    table.mcards tr:first-child { display:none; }
+    table.mcards tr { display:block; border:1px solid var(--line); border-radius:14px; margin:10px 8px; padding:6px 12px; background:#fff; }
+    table.mcards td { display:flex; justify-content:space-between; align-items:center; gap:12px; border:0; padding:7px 0; text-align:right; border-bottom:1px dashed #eceef6; }
+    table.mcards td:last-child { border-bottom:0; }
+    table.mcards td::before { content:attr(data-l); font-weight:600; color:var(--mute); font-size:12px; text-align:left; flex:0 0 38%; }
+    table.mcards td[data-l=""]::before { display:none; } table.mcards td[data-l=""] { justify-content:flex-end; }
+    table.mcards td > div, table.mcards td .row { justify-content:flex-end; } table.mcards td input[id^=rm_] { min-width:0; width:100%; }
+    table.mcards td { flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; } table.mcards td > * { min-width:0; max-width:100%; } table.mcards td div { min-width:0 !important; max-width:100%; }
+    table.mcards td .mute { display:block; text-align:right; } table.mcards td[data-l="Decision"] { flex-direction:column; align-items:stretch; text-align:left; } table.mcards td[data-l="Decision"]::before { flex:none; }
+    table.mcards td[data-l="Decision"] .row { justify-content:flex-start; }
+    table.mcards tr.mfull { display:table-row; } .scroll:has(table.mcards), .tablewrap:has(table.mcards) { border:0; overflow:visible; }
   }
   @media (max-width:900px) {
     .shell { grid-template-columns:minmax(0,1fr); }
@@ -443,6 +458,17 @@ function render() {
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
   document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><div><h1>${title[0]}</h1><p>${title[1]}</p></div>${ui.view === 'account' ? '' : `<button class="btn alt" onclick="refresh()">Refresh</button>`}</div>` +
     ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, internships:vInterns, reports:vReports, account:vAccount })[ui.view]() + `</div>`;
+  mobileTables();
+}
+/* On phones, wide tables become one card per row (labels come from the header row). */
+function mobileTables() {
+  document.querySelectorAll('#app table').forEach(t => {
+    if (t.closest('.sheet')) return;
+    const hs = [...t.querySelectorAll('tr:first-child > th')].map(h => h.textContent.trim());
+    if (hs.length < 4) return;
+    t.classList.add('mcards');
+    t.querySelectorAll('tr').forEach(tr => { if (tr.children.length === hs.length) [...tr.children].forEach((td, i) => { if (td.tagName === 'TD') td.setAttribute('data-l', hs[i]); }); else tr.classList.add('mfull'); });
+  });
 }
 
 /* ---------- Account ---------- */
@@ -507,11 +533,11 @@ function vDash() {
     if (a !== null && a < ui.threshold) rows += `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(m.name)}</td><td>${pbar(a)}</td><td>${sc === null ? '-' : sc + '%'}</td></tr>`;
   }));
   h += rows ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Module</th><th>Attendance</th><th>Avg score</th></tr>${rows}</table></div>` : empty('No student is below the threshold.');
-  h += `</div><div class="card"><h2>Module summary</h2>` + (db.modules.length ? `<table><tr><th>Module</th><th>Trainer</th><th>Batch</th><th>Status</th><th>Sessions</th><th>Tests</th><th>Avg attendance</th></tr>` +
+  h += `</div><div class="card"><h2>Module summary</h2>` + (db.modules.length ? `<div class="scroll"><table><tr><th>Module</th><th>Trainer</th><th>Batch</th><th>Status</th><th>Sessions</th><th>Tests</th><th>Avg attendance</th></tr>` +
     db.modules.map(m => {
       const p = enrolled(m).map(s => attPct(m, s.roll)).filter(x => x !== null);
       return `<tr><td>${esc(m.name)}</td><td>${esc(m.trainer)}</td><td>${esc(m.batch || 'All')}</td><td><span class="pill">${esc(m.status)}</span></td><td>${m.sessions.length}</td><td>${m.tests.length}</td><td>${pbar(p.length ? Math.round(p.reduce((a, b) => a + b, 0) / p.length) : null)}</td></tr>`;
-    }).join('') + `</table>` : empty('No modules yet.')) + `</div>`;
+    }).join('') + `</table></div>` : empty('No modules yet.')) + `</div>`;
   return h;
 }
 
@@ -549,7 +575,7 @@ function vReports() {
     <span class="mute" style="font-size:12.5px">In the print window choose <b>Save as PDF</b> as the printer. Landscape A4 is set for you.</span></div></div>`;
   if (!data.length) return h + `<div class="card">${empty('No module matches. Create modules under Training modules and set their faculty type.')}</div>`;
   const ftxt = ui.rtype === 'All' ? 'Internal and External Faculty' : ui.rtype + ' Faculty';
-  h += `<div class="sheet" id="report"><div class="rh"><img src="assets/logo.png" alt="LJ University"><div><div class="u">${UNI.name}</div><div>${UNI.inst}</div><div>${UNI.cell}</div></div></div>
+  h += `<div class="sheetwrap"><div class="sheet" id="report"><div class="rh"><img src="assets/logo.png" alt="LJ University"><div><div class="u">${UNI.name}</div><div>${UNI.inst}</div><div>${UNI.cell}</div></div></div>
     <div class="rtitle">Internship Training &ndash; Faculty Session Attendance Report</div>
     <table class="meta"><tr><td>Faculty</td><td>${ftxt}</td><td>Period</td><td>${esc(period)}</td></tr><tr><td>Generated on</td><td>${dmy(today())}</td><td>Prepared by</td><td>${esc(me.full_name || me.email)}</td></tr></table>`;
   h += `<div class="sec"><h3>Summary</h3><table><tr><th>Sr. No.</th><th>Faculty name</th><th>Type</th><th>Module</th><th>Division / batch</th><th>Sessions</th><th>Total hours</th><th>Average attendance</th></tr>` +
@@ -561,7 +587,7 @@ function vReports() {
         `<tr class="tot"><td colspan="3">Total: ${d.rows.length} session${d.rows.length === 1 ? '' : 's'}</td><td></td><td></td><td></td><td>${d.rows.some(r => r.mins !== null) ? durTxt(d.mins) : '-'}</td><td>${d.avg === null ? '-' : 'Average ' + d.avg + '%'}</td><td></td></tr>` : `<tr><td colspan="9" style="text-align:center;color:#555">No sessions in this period.</td></tr>`) + `</table></div>`;
   });
   h += `<div class="sigs"><div>Faculty signature</div><div>IIPC Faculty Coordinator</div><div>Director, Training and Placement<br>${esc(UNI.director)}</div></div>
-    <div class="foot">Duration is shown where in and out times are recorded. Students present is shown where attendance has been marked. Generated by the IMCA Placement and Training Portal.</div></div>`;
+    <div class="foot">Duration is shown where in and out times are recorded. Students present is shown where attendance has been marked. Generated by the IMCA Placement and Training Portal.</div></div></div>`;
   return h;
 }
 function exportReport() {
@@ -722,7 +748,7 @@ async function delCompany(id) { if (!confirm('Delete this company from the list?
 
 /* ---------- Coordinator: students ---------- */
 const divList = () => [...new Set(db.students.map(s => s.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric:true }));
-const PAGE = 50;
+const pageSize = () => window.innerWidth < 700 ? 15 : 50;
 const divChips = (cur, setter, rows) => `<div class="row" style="margin-bottom:10px"><span class="mute" style="font-size:13px;font-weight:600">Division</span>${['All', ...divList()].map(d => `<button class="chip ${cur === d ? 'on' : ''}" data-d="${esc(d)}" onclick="${setter}">${esc(d)} <span style="opacity:.7;font-size:12px">${rows(d)}</span></button>`).join('')}</div>`;
 function filteredStudents() {
   const qq = ui.q.toLowerCase();
@@ -731,9 +757,9 @@ function filteredStudents() {
 }
 function setFilter(k, v) { ui[k] = v; ui.page = 0; render(); }
 function vStudents() {
-  const list = filteredStudents(), pages = Math.max(1, Math.ceil(list.length / PAGE));
+  const list = filteredStudents(), pages = Math.max(1, Math.ceil(list.length / pageSize()));
   if (ui.page >= pages) ui.page = pages - 1;
-  const rows = list.slice(ui.page * PAGE, ui.page * PAGE + PAGE), filtered = ui.div !== 'All' || ui.sstat !== 'All' || ui.sacc !== 'All' || ui.q;
+  const rows = list.slice(ui.page * pageSize(), ui.page * pageSize() + pageSize()), filtered = ui.div !== 'All' || ui.sstat !== 'All' || ui.sacc !== 'All' || ui.q;
   let h = `<div class="card"><div class="row" style="margin-bottom:12px"><button class="btn" onclick="document.getElementById('s_file').click()">Upload student list (Excel)</button>
     <button class="btn alt" onclick="ui.showAdd=!ui.showAdd;render()">${ui.showAdd ? 'Close' : 'Add one student'}</button>
     <input id="s_file" type="file" accept=".xlsx,.xls,.csv" style="display:none" onchange="importStudents(this.files[0]);this.value=''">
@@ -753,7 +779,7 @@ function vStudents() {
       <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">Not linked</span>')}</td>
       <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
       <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>
-    <div class="row" style="margin:12px 0 0;justify-content:space-between"><span class="mute" style="font-size:13px">Showing ${ui.page * PAGE + 1} to ${ui.page * PAGE + rows.length} of ${list.length}</span>
+    <div class="row" style="margin:12px 0 0;justify-content:space-between"><span class="mute" style="font-size:13px">Showing ${ui.page * pageSize() + 1} to ${ui.page * pageSize() + rows.length} of ${list.length}</span>
     <span class="row" style="margin:0"><button class="btn alt" ${ui.page === 0 ? 'disabled' : ''} onclick="ui.page--;render()">Previous</button><span class="mute" style="font-size:13px">Page ${ui.page + 1} of ${pages}</span><button class="btn alt" ${ui.page >= pages - 1 ? 'disabled' : ''} onclick="ui.page++;render()">Next</button></span></div>` : empty(db.students.length ? 'No student matches these filters.' : 'No students yet. Upload your Excel list above.');
   return h + `</div>`;
 }
