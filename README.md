@@ -54,3 +54,6 @@ Students open the main link and press **Create your account** (name, roll number
 - **Student** (Internship / OJT page): sees windows, applies only while a window is open and only from the Regular batch, uploads the offer letter (PDF/JPG/PNG, 5 MB, private storage), sees status and remarks, can withdraw while still "Submitted".
 - **Approval** moves the student to the OJT batch and logs it. Moving back from OJT to Regular is blocked in the database, even for the coordinator.
 - Run `supabase/run-this-once.sql` (or `patch-4-internships.sql`) once in the Supabase SQL Editor. It also creates the private `offer-letters` storage bucket.
+
+## Student list upload
+Students page, **Upload student list (Excel)**. Columns: Sr No, Divisions, Roll No., Enrolment Number, Name, Contact No., email (title rows above the header are fine; "Download blank format" gives the template). Division is stored as the batch, the enrolment number is saved (run `run-this-once.sql` once), a preview with counts is shown before importing, and existing roll numbers are skipped.

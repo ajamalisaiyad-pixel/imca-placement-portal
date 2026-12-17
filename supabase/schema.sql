@@ -354,3 +354,7 @@ create policy offer_select on storage.objects for select to authenticated
 drop policy if exists offer_delete on storage.objects;
 create policy offer_delete on storage.objects for delete to authenticated
   using (bucket_id = 'offer-letters' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_coord()));
+
+-- ===== Enrolment number =====
+-- Adds the enrolment number to students. Safe to run again.
+alter table public.students add column if not exists enrolment text;
