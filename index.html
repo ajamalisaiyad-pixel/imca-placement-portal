@@ -678,6 +678,11 @@ function vStudents() {
     <span class="row" style="margin:0"><button class="btn alt" ${ui.page === 0 ? 'disabled' : ''} onclick="ui.page--;render()">Previous</button><span class="mute" style="font-size:13px">Page ${ui.page + 1} of ${pages}</span><button class="btn alt" ${ui.page >= pages - 1 ? 'disabled' : ''} onclick="ui.page++;render()">Next</button></span></div>` : empty(db.students.length ? 'No student matches these filters.' : 'No students yet. Upload your Excel list above.');
   return h + `</div>`;
 }
+function downloadFormat() {
+  const ws = XLSX.utils.aoa_to_sheet([['Sr No', 'Divisions', 'Roll No.', 'Enrolment Number', 'Name', 'Contact No.', 'email'], [1, 'A', 'A01', '24004501210001', 'SURNAME FIRSTNAME FATHERNAME', '9999999999', 'student@example.com']]);
+  ws['!cols'] = [8, 11, 10, 20, 34, 14, 28].map(w => ({ wch:w }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Students'); XLSX.writeFile(wb, 'student-list-format.xlsx');
+}
 function renderKeep(el) { const p = el.selectionStart; render(); const n = document.querySelector('input[placeholder^="Search"]'); n.focus(); n.setSelectionRange(p, p); }
 async function addStudent() {
   const roll = val('s_roll'), name = val('s_name');
