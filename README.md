@@ -57,3 +57,6 @@ Students open the main link and press **Create your account** (name, roll number
 
 ## Student list upload
 Students page, **Upload student list (Excel)**. Columns: Sr No, Divisions, Roll No., Enrolment Number, Name, Contact No., email (title rows above the header are fine; "Download blank format" gives the template). Division is stored as the batch, the enrolment number is saved (run `run-this-once.sql` once), a preview with counts is shown before importing, and existing roll numbers are skipped.
+
+## Faculty reports
+Training modules now have a faculty type (Internal / External); sessions have in time, out time and location. **Faculty reports** (coordinator and trainers) builds a printable A4 landscape report with the university logo: summary per faculty, session rows (name, date, room, in/out, duration, students present, blank signature box), totals and signature lines. Filter by internal/external, module and dates; **Print / Save as PDF** or **Download Excel**. Needs `patch-6-faculty-report.sql` (included in `run-this-once.sql`).

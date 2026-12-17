@@ -103,6 +103,24 @@
   #toasts { position:fixed; right:20px; bottom:20px; display:grid; gap:10px; z-index:50; max-width:min(380px,90vw); }
   .toast { background:#1b1f3b; color:#fff; padding:13px 16px; border-radius:14px; box-shadow:0 14px 36px rgba(0,0,0,.28); white-space:pre-line; animation:rise .3s ease both; font-size:14px; border-left:4px solid #818cf8; }
   .toast.err { border-left-color:#fb7185; }
+
+  .sheet { background:#fff; color:#111; border:1px solid var(--line); border-radius:14px; padding:30px 32px; max-width:1020px; box-shadow:var(--shadow); font-size:13px; }
+  .sheet .rh { display:flex; align-items:center; justify-content:center; gap:18px; text-align:center; border-bottom:2px solid #111; padding-bottom:12px; }
+  .sheet .rh img { width:74px; height:74px; object-fit:contain; } .sheet .rh .u { font-size:22px; font-weight:800; letter-spacing:.04em; } .sheet .rh div div { line-height:1.5; font-size:14px; }
+  .sheet .rtitle { text-align:center; font-size:16px; letter-spacing:.03em; margin:14px 0 12px; text-transform:uppercase; }
+  .sheet table { width:100%; border-collapse:collapse; margin:8px 0 14px; } .sheet th, .sheet td { border:1px solid #333; padding:6px 8px; text-align:left; vertical-align:middle; color:#111; }
+  .sheet th { background:#eceef6; font-size:12px; text-transform:none; letter-spacing:0; } .sheet td.sg { min-width:90px; height:34px; }
+  .sheet table.meta td { border:1px solid #999; } .sheet table.meta td:nth-child(odd) { background:#f5f6fb; font-weight:600; width:18%; }
+  .sheet .sec { margin-top:14px; } .sheet .sec h3 { margin:0 0 4px; font-size:14px; } .sheet tr.tot td { font-weight:700; background:#f5f6fb; }
+  .sheet .sigs { display:flex; justify-content:space-between; gap:20px; margin-top:46px; } .sheet .sigs div { flex:1; text-align:center; border-top:1px solid #111; padding-top:6px; font-size:12.5px; }
+  .sheet .foot { margin-top:16px; font-size:11px; color:#444; }
+  @media print {
+    @page { size:A4 landscape; margin:10mm; }
+    html, body { background:#fff !important; } aside, .page-h, .noprint, #toasts { display:none !important; }
+    .shell { display:block !important; } main { padding:0 !important; } .enter { animation:none !important; }
+    .sheet { border:0; box-shadow:none; border-radius:0; padding:0; max-width:none; } .sheet tr { page-break-inside:avoid; } .sheet .sec, .sheet .sigs { page-break-inside:avoid; }
+    .sheet th, .sheet .tot td, .sheet table.meta td:nth-child(odd) { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  }
   @media (max-width:900px) {
     .shell { grid-template-columns:minmax(0,1fr); }
     aside, nav { min-width:0; max-width:100%; }
@@ -133,7 +151,7 @@ const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
+const ui = { rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -149,6 +167,7 @@ const ICONS = {
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
   key:'<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
   briefcase:'<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  clipboard:'<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 12h6M9 16h6"/>',
   inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
 };
 const ico = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -235,9 +254,9 @@ async function loadAll() {
   const sc = await fetchAll('scores', ['test_id', 'roll']);
   db.students = stuRows.map(s => ({ roll:s.roll, name:s.name, batch:s.batch || '', enrolment:s.enrolment || '', email:s.email || '', phone:s.phone || '', cgpa:s.cgpa || '', backlogs:s.backlogs || '', status:s.status || 'Not registered', batchType:s.batch_type || 'Regular', linked:!!s.user_id }));
   const byMod = {};
-  db.modules = mods.map(m => (byMod[m.id] = { id:m.id, name:m.name, trainer:m.trainer_name || '', trainerId:m.trainer_id || '', batch:m.batch || '', status:m.status, sessions:[], tests:[] }));
+  db.modules = mods.map(m => (byMod[m.id] = { id:m.id, name:m.name, trainer:m.trainer_name || '', trainerId:m.trainer_id || '', facultyType:m.faculty_type || 'Internal', batch:m.batch || '', status:m.status, sessions:[], tests:[] }));
   const bySess = {};
-  sess.forEach(s => { const m = byMod[s.module_id]; if (!m) return; const o = { id:s.id, date:s.session_date, topic:s.topic || '', att:{} }; bySess[s.id] = o; m.sessions.push(o); });
+  sess.forEach(s => { const m = byMod[s.module_id]; if (!m) return; const o = { id:s.id, date:s.session_date, topic:s.topic || '', inTime:s.in_time || '', outTime:s.out_time || '', location:s.location || '', att:{} }; bySess[s.id] = o; m.sessions.push(o); });
   att.forEach(a => { if (bySess[a.session_id]) bySess[a.session_id].att[a.roll] = a.present; });
   const byTest = {};
   tests.forEach(t => { const m = byMod[t.module_id]; if (!m) return; const o = { id:t.id, name:t.name, max:Number(t.max_marks), date:t.test_date || '', scores:{} }; byTest[t.id] = o; m.tests.push(o); });
@@ -397,8 +416,8 @@ async function logout() { await sb.auth.signOut(); location.reload(); }
 
 /* ---------- Navigation ---------- */
 function views() {
-  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['internships','Internships','briefcase'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
-  if (me.role === 'trainer') return [['modules','My modules','book'],['account','Account','key']];
+  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['reports','Faculty reports','clipboard'],['internships','Internships','briefcase'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
+  if (me.role === 'trainer') return [['modules','My modules','book'],['reports','Faculty reports','clipboard'],['account','Account','key']];
   return [['mine','My records','user'],['internships','Internship / OJT','briefcase'],['account','Account','key']];
 }
 const TITLES = {
@@ -406,6 +425,7 @@ const TITLES = {
   students:['Students', 'Add, import and manage the student list'],
   modules:['Training modules', 'Sessions, attendance and test scores for each module'],
   internships:['Internship and OJT', 'Application windows, offer letters, verification and the move to the OJT batch'],
+  reports:['Faculty reports', 'Internal and external faculty session reports with attendance, ready to print'],
   users:['Users', 'Control who can sign in and what they can do'],
   data:['Export', 'Download your data as an Excel workbook'],
   mine:['My records', 'Your attendance, scores and placement status'],
@@ -420,7 +440,7 @@ function render() {
   const t = TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
   document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><div><h1>${title[0]}</h1><p>${title[1]}</p></div>${ui.view === 'account' ? '' : `<button class="btn alt" onclick="refresh()">Refresh</button>`}</div>` +
-    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, internships:vInterns, account:vAccount })[ui.view]() + `</div>`;
+    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, internships:vInterns, reports:vReports, account:vAccount })[ui.view]() + `</div>`;
 }
 
 /* ---------- Account ---------- */
@@ -493,6 +513,62 @@ function vDash() {
   return h;
 }
 
+
+
+/* ---------- Faculty reports ---------- */
+const UNI = { name:'LJ UNIVERSITY', inst:'Institute of Computer Applications (IMScIT / IMCA)', cell:'IIPC - Training and Placement Cell', director:'Mr. Manish Gaharwar' };
+const tm = t => t ? String(t).slice(0, 5) : '';
+const dmy = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '-';
+const minsBetween = (a, b) => { if (!a || !b) return null; const [h1, m1] = tm(a).split(':'), [h2, m2] = tm(b).split(':'); const d = (+h2 * 60 + +m2) - (+h1 * 60 + +m1); return d > 0 ? d : null; };
+const durTxt = m => m === null ? '-' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min';
+function reportData() {
+  const mods = db.modules.filter(m => (ui.rtype === 'All' || m.facultyType === ui.rtype) && (ui.rmod === 'All' || m.id === ui.rmod));
+  return mods.map(m => {
+    const e = enrolled(m);
+    const rows = m.sessions.filter(s => (!ui.rfrom || s.date >= ui.rfrom) && (!ui.rto || s.date <= ui.rto)).slice().sort((a, b) => a.date.localeCompare(b.date)).map(s => {
+      const marked = Object.keys(s.att).length > 0, pres = marked ? e.filter(x => s.att[x.roll]).length : null;
+      return { s, mins:minsBetween(s.inTime, s.outTime), pres, total:e.length, pct:pres === null || !e.length ? null : Math.round(pres * 100 / e.length) };
+    });
+    const wt = rows.filter(r => r.mins !== null), wp = rows.filter(r => r.pct !== null);
+    return { m, rows, mins:wt.reduce((a, r) => a + r.mins, 0), avg:wp.length ? Math.round(wp.reduce((a, r) => a + r.pct, 0) / wp.length) : null };
+  });
+}
+const fname = m => m.trainer || '(faculty name not set)';
+function vReports() {
+  const mods = db.modules.filter(m => ui.rtype === 'All' || m.facultyType === ui.rtype);
+  if (ui.rmod !== 'All' && !mods.some(m => m.id === ui.rmod)) ui.rmod = 'All';
+  const data = reportData(), period = ui.rfrom || ui.rto ? (ui.rfrom ? dmy(ui.rfrom) : 'start') + ' to ' + (ui.rto ? dmy(ui.rto) : dmy(today())) : 'All sessions';
+  let h = `<div class="card noprint"><h2>Create report</h2><div class="row">
+    <label>Faculty</label><select onchange="ui.rtype=this.value;render()">${['All', 'Internal', 'External'].map(x => `<option value="${x}" ${ui.rtype === x ? 'selected' : ''}>${x === 'All' ? 'Internal and external' : x + ' faculty'}</option>`).join('')}</select>
+    <label>Module</label><select onchange="ui.rmod=this.value;render()"><option value="All">All modules</option>${mods.map(m => `<option value="${esc(m.id)}" ${ui.rmod === m.id ? 'selected' : ''}>${esc(m.name)} - ${esc(fname(m))}</option>`).join('')}</select>
+    <label>From</label><input type="date" value="${esc(ui.rfrom)}" onchange="ui.rfrom=this.value;render()"><label>To</label><input type="date" value="${esc(ui.rto)}" onchange="ui.rto=this.value;render()">
+    ${ui.rfrom || ui.rto ? `<a class="lnk" onclick="ui.rfrom='';ui.rto='';render()">All dates</a>` : ''}</div>
+    <div class="row" style="margin:0"><button class="btn" onclick="window.print()">Print / Save as PDF</button><button class="btn alt" onclick="exportReport()">Download Excel</button>
+    <span class="mute" style="font-size:12.5px">In the print window choose <b>Save as PDF</b> as the printer. Landscape A4 is set for you.</span></div></div>`;
+  if (!data.length) return h + `<div class="card">${empty('No module matches. Create modules under Training modules and set their faculty type.')}</div>`;
+  const ftxt = ui.rtype === 'All' ? 'Internal and External Faculty' : ui.rtype + ' Faculty';
+  h += `<div class="sheet" id="report"><div class="rh"><img src="assets/logo.png" alt="LJ University"><div><div class="u">${UNI.name}</div><div>${UNI.inst}</div><div>${UNI.cell}</div></div></div>
+    <div class="rtitle">Internship Training &ndash; Faculty Session Attendance Report</div>
+    <table class="meta"><tr><td>Faculty</td><td>${ftxt}</td><td>Period</td><td>${esc(period)}</td></tr><tr><td>Generated on</td><td>${dmy(today())}</td><td>Prepared by</td><td>${esc(me.full_name || me.email)}</td></tr></table>`;
+  h += `<div class="sec"><h3>Summary</h3><table><tr><th>Sr. No.</th><th>Faculty name</th><th>Type</th><th>Module</th><th>Division / batch</th><th>Sessions</th><th>Total hours</th><th>Average attendance</th></tr>` +
+    data.map((d, i) => `<tr><td>${i + 1}</td><td>${esc(fname(d.m))}</td><td>${esc(d.m.facultyType)}</td><td>${esc(d.m.name)}</td><td>${esc(d.m.batch || 'All')}</td><td>${d.rows.length}</td><td>${durTxt(d.mins || (d.rows.some(r => r.mins !== null) ? 0 : null))}</td><td>${d.avg === null ? '-' : d.avg + '%'}</td></tr>`).join('') + `</table></div>`;
+  data.forEach(d => {
+    h += `<div class="sec"><h3>${esc(d.m.name)} &ndash; ${esc(fname(d.m))} (${esc(d.m.facultyType)} faculty) &ndash; Division / batch: ${esc(d.m.batch || 'All')}</h3>`;
+    h += `<table><tr><th>Sr. No.</th><th>Name</th><th>Date</th><th>Session name and location</th><th>In time</th><th>Out time</th><th>Duration</th><th>Students present</th><th>Signature</th></tr>` +
+      (d.rows.length ? d.rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(fname(d.m))}</td><td>${dmy(r.s.date)}</td><td>${esc(r.s.topic || d.m.name)}${r.s.location ? ' - ' + esc(r.s.location) : ''}</td><td>${tm(r.s.inTime) || '-'}</td><td>${tm(r.s.outTime) || '-'}</td><td>${durTxt(r.mins)}</td><td>${r.pres === null ? '-' : r.pres + ' of ' + r.total + ' (' + (r.pct === null ? '-' : r.pct + '%') + ')'}</td><td class="sg"></td></tr>`).join('') +
+        `<tr class="tot"><td colspan="3">Total: ${d.rows.length} session${d.rows.length === 1 ? '' : 's'}</td><td></td><td></td><td></td><td>${d.rows.some(r => r.mins !== null) ? durTxt(d.mins) : '-'}</td><td>${d.avg === null ? '-' : 'Average ' + d.avg + '%'}</td><td></td></tr>` : `<tr><td colspan="9" style="text-align:center;color:#555">No sessions in this period.</td></tr>`) + `</table></div>`;
+  });
+  h += `<div class="sigs"><div>Faculty signature</div><div>IIPC Faculty Coordinator</div><div>Director, Training and Placement<br>${esc(UNI.director)}</div></div>
+    <div class="foot">Duration is shown where in and out times are recorded. Students present is shown where attendance has been marked. Generated by the IMCA Placement and Training Portal.</div></div>`;
+  return h;
+}
+function exportReport() {
+  const data = reportData(), wb = XLSX.utils.book_new(), rows = [];
+  data.forEach(d => d.rows.forEach(r => rows.push({ Faculty:fname(d.m), Type:d.m.facultyType, Module:d.m.name, 'Division / batch':d.m.batch || 'All', Date:dmy(r.s.date), Session:r.s.topic || d.m.name, Location:r.s.location, 'In time':tm(r.s.inTime), 'Out time':tm(r.s.outTime), 'Duration (min)':r.mins === null ? '' : r.mins, Present:r.pres === null ? '' : r.pres, Enrolled:r.total, 'Attendance %':r.pct === null ? '' : r.pct })));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Note:'No sessions in this period' }]), 'Sessions');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data.map(d => ({ Faculty:fname(d.m), Type:d.m.facultyType, Module:d.m.name, 'Division / batch':d.m.batch || 'All', Sessions:d.rows.length, 'Total minutes':d.mins, 'Average attendance %':d.avg === null ? '' : d.avg }))), 'Summary');
+  XLSX.writeFile(wb, 'faculty-report.xlsx');
+}
 
 /* ---------- Internship and OJT ---------- */
 const ST_COL = { 'Approved':'background:#e6f8f0;color:#0b7a53', 'Under verification':'background:#e0f2fe;color:#0369a1', 'Submitted':'background:#eef2ff;color:#4f46e5', 'Rejected':'background:#fee2e2;color:#b91c1c', 'Cancelled':'background:#fee2e2;color:#b91c1c', 'Resubmit':'background:#fef3c7;color:#b45309', 'Verified':'background:#e6f8f0;color:#0b7a53', 'Watch':'background:#fef3c7;color:#b45309' };
@@ -796,19 +872,20 @@ function vModules() {
   if (isC()) {
     const trainers = db.users.filter(u => u.role === 'trainer');
     h += `<div class="card"><h2>New training module</h2><div class="row">
-      <input id="m_name" placeholder="Module name (e.g. Aptitude)" value="Aptitude"><input id="m_trainer" placeholder="Trainer name">
+      <input id="m_name" placeholder="Module name (e.g. Aptitude)" value="Aptitude"><input id="m_trainer" placeholder="Faculty name"><select id="m_ftype"><option>Internal</option><option>External</option></select>
       <select id="m_tid"><option value="">Trainer account (optional)</option>${trainers.map(u => `<option value="${u.id}">${esc(u.full_name || u.email)}</option>`).join('')}</select>
       <input id="m_batch" list="batches" placeholder="Batch (blank = all)">${batchList()}<select id="m_status">${MOD_STATUS.map(x => `<option ${x === 'Ongoing' ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <button class="btn" onclick="addModule()">Create</button></div></div>`;
   }
   h += `<div class="card"><h2>Modules</h2>` + (db.modules.length ? `<div class="row">` + db.modules.map(m =>
-    `<button class="chip ${m.id === ui.modId ? 'on' : ''}" onclick="ui.modId='${m.id}';ui.sessId=null;ui.testId=null;render()">${esc(m.name)} (${esc(m.batch || 'All')})</button>`).join('') + `</div>` : empty(isC() ? 'Create a module to begin.' : 'No modules are assigned to you yet. Ask the coordinator.')) + `</div>`;
+    `<button class="chip ${m.id === ui.modId ? 'on' : ''}" onclick="ui.modId='${m.id}';ui.sessId=null;ui.testId=null;render()">${esc(m.name)} (${esc(m.batch || 'All')})${m.facultyType === 'External' ? ' &middot; External' : ''}</button>`).join('') + `</div>` : empty(isC() ? 'Create a module to begin.' : 'No modules are assigned to you yet. Ask the coordinator.')) + `</div>`;
   const m = mod();
   if (!m) return h;
   if (isC()) {
     const trainers = db.users.filter(u => u.role === 'trainer');
     h += `<div class="card"><h2>${esc(m.name)} <span class="pill">${esc(m.status)}</span></h2><div class="row">
-      <label>Trainer</label><input value="${esc(m.trainer)}" onchange="updMod('trainer_name',this.value)">
+      <label>Faculty</label><input value="${esc(m.trainer)}" onchange="updMod('trainer_name',this.value)">
+      <label>Type</label><select onchange="updMod('faculty_type',this.value)">${['Internal', 'External'].map(x => `<option ${x === m.facultyType ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <label>Account</label><select onchange="updMod('trainer_id',this.value||null)"><option value="">none</option>${trainers.map(u => `<option value="${u.id}" ${u.id === m.trainerId ? 'selected' : ''}>${esc(u.full_name || u.email)}</option>`).join('')}</select>
       <label>Status</label><select onchange="updMod('status',this.value)">${MOD_STATUS.map(x => `<option ${x === m.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <button class="btn del" onclick="delModule()">Delete module</button></div></div>`;
@@ -817,10 +894,25 @@ function vModules() {
 }
 async function addModule() {
   if (!val('m_name')) return alert('Enter a module name.');
-  const row = await q(sb.from('modules').insert({ name:val('m_name'), trainer_name:val('m_trainer'), trainer_id:document.getElementById('m_tid').value || null, batch:val('m_batch'), status:document.getElementById('m_status').value }).select().single());
+  const row = await insertCompat('modules', { name:val('m_name'), trainer_name:val('m_trainer'), trainer_id:document.getElementById('m_tid').value || null, batch:val('m_batch'), status:document.getElementById('m_status').value, faculty_type:document.getElementById('m_ftype').value }, ['faculty_type']);
   ui.modId = row.id; await loadAll(); render();
 }
-async function updMod(col, v) { await q(sb.from('modules').update({ [col]:v }).eq('id', ui.modId)); await loadAll(); render(); }
+async function updMod(col, v) { await updCompat('modules', ui.modId, { [col]:v }); await loadAll(); render(); }
+const DB_UPDATE_MSG = 'The database needs its update first. Open supabase/run-this-once.sql from GitHub, paste it in the Supabase SQL Editor and click Run (then press Ctrl + F5 here).';
+async function insertCompat(table, row, optional) {
+  let r = await sb.from(table).insert(row).select().single();
+  if (r.error && optional.some(k => r.error.message.includes(k))) {
+    const base = { ...row }; optional.forEach(k => delete base[k]);
+    r = await sb.from(table).insert(base).select().single();
+    if (!r.error) toast('Saved, but without the new fields. ' + DB_UPDATE_MSG, true);
+  }
+  if (r.error) { alert(r.error.message); throw r.error; }
+  return r.data;
+}
+async function updCompat(table, id, patch) {
+  const r = await sb.from(table).update(patch).eq('id', id);
+  if (r.error) { alert(/column|schema cache/i.test(r.error.message) ? DB_UPDATE_MSG : r.error.message); throw r.error; }
+}
 async function delModule() {
   if (!confirm('Delete this module with all attendance and scores?')) return;
   await q(sb.from('modules').delete().eq('id', ui.modId)); ui.modId = null; await loadAll(); render();
@@ -828,13 +920,16 @@ async function delModule() {
 
 function vSessions(m) {
   let h = `<div class="card"><h2>Sessions and attendance</h2><div class="row">
-    <input id="ss_date" type="date" value="${today()}"><input id="ss_topic" placeholder="Topic">
+    <input id="ss_date" type="date" value="${today()}"><input id="ss_topic" placeholder="Session name / topic"><input id="ss_loc" placeholder="Location (e.g. Room 208)" style="width:170px">
+    <label>In</label><input id="ss_in" type="time"><label>Out</label><input id="ss_out" type="time">
     <button class="btn" onclick="addSession()">Add session</button></div>`;
   if (!m.sessions.length) return h + empty('No sessions yet.') + `</div>`;
   h += `<div class="row">` + m.sessions.map(s => `<button class="chip ${s.id === ui.sessId ? 'on' : ''}" onclick="ui.sessId='${s.id}';render()">${esc(s.date)} ${esc(s.topic)}</button>`).join('') + `</div>`;
   const s = m.sessions.find(x => x.id === ui.sessId);
   if (s) {
     const e = enrolled(m), pres = e.filter(x => s.att[x.roll]).length;
+    h += `<div class="row"><label>Session name</label><input value="${esc(s.topic)}" onchange="updSess('topic',this.value)"><label>Location</label><input value="${esc(s.location)}" onchange="updSess('location',this.value)" style="width:150px">
+      <label>In</label><input type="time" value="${esc(tm(s.inTime))}" onchange="updSess('in_time',this.value)"><label>Out</label><input type="time" value="${esc(tm(s.outTime))}" onchange="updSess('out_time',this.value)"></div>`;
     h += `<div class="row"><b>${esc(s.date)} ${esc(s.topic)}</b><span class="mute">${pres} of ${e.length} present</span>
       <button class="btn alt" onclick="markAll(true)">All present</button><button class="btn alt" onclick="markAll(false)">All absent</button>
       <button class="btn del" onclick="delSession()">Delete session</button></div>`;
@@ -846,8 +941,16 @@ function vSessions(m) {
 async function addSession() {
   const date = val('ss_date');
   if (!date) return alert('Pick a date.');
-  const row = await q(sb.from('sessions').insert({ module_id:ui.modId, session_date:date, topic:val('ss_topic') }).select().single());
+  const t1 = val('ss_in'), t2 = val('ss_out');
+  if (t1 && t2 && t2 <= t1) return alert('The out time must be after the in time.');
+  const row = await insertCompat('sessions', { module_id:ui.modId, session_date:date, topic:val('ss_topic'), location:val('ss_loc') || null, in_time:t1 || null, out_time:t2 || null }, ['in_time', 'out_time', 'location']);
   ui.sessId = row.id; await loadAll(); render();
+}
+async function updSess(col, v) {
+  const s = mod().sessions.find(x => x.id === ui.sessId), nv = v === '' && col !== 'topic' ? null : v;
+  const inT = col === 'in_time' ? nv : (s.inTime || null), outT = col === 'out_time' ? nv : (s.outTime || null);
+  if (inT && outT && String(outT).slice(0, 5) <= String(inT).slice(0, 5)) { alert('The out time must be after the in time.'); return render(); }
+  await updCompat('sessions', s.id, { [col]:nv }); await loadAll(); render();
 }
 async function mark(roll, v) {
   const s = mod().sessions.find(x => x.id === ui.sessId);
