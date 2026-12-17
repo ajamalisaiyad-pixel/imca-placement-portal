@@ -191,5 +191,14 @@ end $$;
 create trigger students_link before insert or update of email on public.students
   for each row execute function public.link_student();
 
+-- ---------- Table permissions for logged-in users ----------
+-- Row level security above decides which rows each person may see; these grants
+-- let the logged-in role use the tables at all (newer Supabase projects do not
+-- grant this automatically).
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.students, public.modules, public.sessions,
+  public.attendance, public.tests, public.scores to authenticated;
+
 -- Only logged-in users may touch the data; the public (anon) key sees nothing.
 revoke all on all tables in schema public from anon;
