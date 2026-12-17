@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="assets/logo.png">
 <title>IMCA Placement and Training Portal</title>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
@@ -18,7 +19,8 @@
   body.guest aside { display:none; }
   aside { background:linear-gradient(180deg,#1e1b4b 0%,#312e81 60%,#3b2a8f 100%); color:#fff; padding:22px 16px; display:flex; flex-direction:column; gap:18px; position:sticky; top:0; height:100vh; }
   .brand { display:flex; align-items:center; gap:12px; padding:4px 8px 10px; }
-  .logo { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,#818cf8,#c084fc); display:grid; place-items:center; font-weight:800; font-size:15px; box-shadow:0 6px 16px rgba(129,140,248,.45); }
+  .logo { width:46px; height:46px; border-radius:14px; background:#fff; padding:4px; display:grid; place-items:center; box-shadow:0 6px 16px rgba(0,0,0,.25); flex:none; }
+  .logo img { width:100%; height:100%; object-fit:contain; display:block; }
   .brand b { display:block; font-size:15px; line-height:1.2; } .brand span { font-size:12px; color:#a5b4fc; }
   nav { display:flex; flex-direction:column; gap:4px; flex:1; }
   nav button { display:flex; align-items:center; gap:12px; background:transparent; color:#c7d2fe; border:0; padding:11px 14px; border-radius:12px; cursor:pointer; font:inherit; font-weight:500; text-align:left; transition:all .18s ease; }
@@ -86,7 +88,7 @@
   tr.pres td { background:#f3fbf7; }
   .guestwrap { min-height:100vh; display:grid; grid-template-columns:1.1fr 1fr; }
   .hero { background:radial-gradient(1200px 500px at 0% 0%,#6366f1 0,transparent 60%),linear-gradient(160deg,#1e1b4b,#4338ca 55%,#7c3aed); color:#fff; padding:56px; display:flex; flex-direction:column; justify-content:center; gap:22px; }
-  .hero .logo { width:56px; height:56px; font-size:20px; border-radius:16px; }
+  .hero .logo { width:88px; height:88px; border-radius:24px; padding:8px; }
   .hero h1 { margin:0; font-size:38px; line-height:1.15; letter-spacing:-.03em; } .hero p { margin:0; color:#c7d2fe; font-size:16px; max-width:460px; }
   .hero ul { list-style:none; padding:0; margin:6px 0 0; display:grid; gap:12px; } .hero li { display:flex; gap:12px; align-items:center; color:#e0e7ff; } .hero li i { width:30px; height:30px; border-radius:9px; background:rgba(255,255,255,.14); display:grid; place-items:center; font-style:normal; }
   .formside { display:grid; place-items:center; padding:30px; background:var(--bg); }
@@ -116,7 +118,7 @@
 <body class="guest">
 <div class="shell">
   <aside>
-    <div class="brand"><div class="logo">IM</div><div><b>IMCA Portal</b><span>Placement and Training</span></div></div>
+    <div class="brand"><div class="logo"><img src="assets/logo.png" alt="University logo"></div><div><b>IMCA Portal</b><span>Placement and Training</span></div></div>
     <nav id="nav"></nav>
     <div class="who" id="who"></div>
   </aside>
@@ -312,7 +314,7 @@ function renderLogin() {
       <div class="row"><button class="btn" onclick="doLogin()">Sign in</button><button class="btn alt" onclick="doSignup()">Create account</button></div>
       <p class="mute" style="font-size:12.5px">${stu ? 'First time? Click Create account, then ask the placement cell to link your account to your student record.' : 'Trainers: create an account, then ask the coordinator to set your role to Trainer.'}</p>`;
   }
-  document.getElementById('app').innerHTML = `<div class="guestwrap"><div class="hero"><div class="logo">IM</div>
+  document.getElementById('app').innerHTML = `<div class="guestwrap"><div class="hero"><div class="logo"><img src="assets/logo.png" alt="University logo"></div>
     <h1>IMCA Placement and Training Portal</h1><p>One place for training classes, attendance, scores and placement drives.</p>
     <ul><li><i>${ico('check', 16)}</i>Attendance and test scores in one tap</li><li><i>${ico('users', 16)}</i>Separate sign in for students, trainers and the coordinator</li><li><i>${ico('grid', 16)}</i>Live dashboard of placement progress</li></ul></div>
     <div class="formside"><div class="login">${form}</div></div></div>`;
