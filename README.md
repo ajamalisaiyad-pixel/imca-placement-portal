@@ -60,3 +60,6 @@ Students page, **Upload student list (Excel)**. Columns: Sr No, Divisions, Roll 
 
 ## Faculty reports
 Training modules now have a faculty type (Internal / External); sessions have in time, out time and location. **Faculty reports** (coordinator and trainers) builds a printable A4 landscape report with the university logo: summary per faculty, session rows (name, date, room, in/out, duration, students present, blank signature box), totals and signature lines. Filter by internal/external, module and dates; **Print / Save as PDF** or **Download Excel**. Needs `patch-6-faculty-report.sql` (included in `run-this-once.sql`).
+
+## Hard-copy application form
+`assets/internship-application-form.pdf` (source: `forms/internship-application-form.html`) is the printable Internship / OJT application form: student, company and internship details, documents attached, student declaration, and an IIPC office-use verification block. It is linked on the student Internship page and the coordinator Internships page. To change it, edit the HTML and re-export to PDF from Chrome (A4 portrait).

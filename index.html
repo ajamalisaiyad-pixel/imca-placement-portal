@@ -62,6 +62,8 @@
   button.btn { font:inherit; font-weight:600; padding:9px 16px; border-radius:11px; border:0; background:linear-gradient(135deg,var(--brand),var(--brand2)); color:#fff; cursor:pointer; box-shadow:0 6px 16px rgba(79,70,229,.28); transition:transform .15s, box-shadow .15s, filter .15s; }
   button.btn:hover { transform:translateY(-1px); box-shadow:0 10px 22px rgba(79,70,229,.34); filter:brightness(1.05); }
   button.btn:active { transform:translateY(0); }
+  a.btn { display:inline-block; text-decoration:none; font:inherit; font-weight:600; padding:9px 16px; border-radius:11px; background:linear-gradient(135deg,var(--brand),var(--brand2)); color:#fff; cursor:pointer; box-shadow:0 6px 16px rgba(79,70,229,.28); }
+  a.btn.alt { background:#eef0ff; color:var(--brand); box-shadow:none; }
   button.btn.alt { background:#eef0ff; color:var(--brand); box-shadow:none; }
   button.btn.alt:hover { background:#e2e6ff; }
   button.btn.del { background:#fff0f3; color:var(--bad); box-shadow:none; padding:6px 12px; font-size:13px; }
@@ -598,6 +600,7 @@ function vInternS() {
   let h = `<div class="grid">
     <div class="stat"><i class="ic c1">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batchType)}</b><span>Your batch type</span></div></div>
     <div class="stat"><i class="ic c2">${ico('briefcase')}</i><div><b style="font-size:19px">${live ? esc(live.status) : 'No application'}</b><span>Internship application</span></div></div></div>`;
+  h += `<div class="card"><h2>Hard-copy application form</h2><p style="margin-top:0">Download and print the form, fill it by hand, sign it, and submit it to the IIPC Cell with a photocopy of your offer letter during the announced application window.</p>${'<a class="btn" href="assets/internship-application-form.pdf" download="IMCA-Internship-OJT-Application-Form.pdf">Download application form (PDF)</a>'}</div>`;
   if (s.batchType === 'OJT') {
     const ap = mine.find(i => i.status === 'Approved');
     h += `<div class="card"><h2>You are in the OJT batch</h2><p>Your internship${ap ? ' at <b>' + esc(ap.company) + '</b>' : ''} was approved by the IIPC cell. Attend the weekend OJT sessions and follow the attendance arrangements the cell communicates. A move back to the Regular batch is not permitted.</p></div>`;
@@ -652,7 +655,7 @@ async function withdrawIntern(id) {
 /* coordinator */
 function vInternC() {
   const tabs = [['apps', 'Applications'], ['windows', 'Windows'], ['companies', 'Companies']];
-  let h = `<div class="row" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button class="chip ${ui.itab === k ? 'on' : ''}" onclick="ui.itab='${k}';render()">${l}</button>`).join('')}</div>`;
+  let h = `<div class="row" style="margin-bottom:12px"><span class="mute" style="font-size:13px">Hard-copy form for students (print, fill, sign, submit with the offer letter):</span>${'<a class="btn alt" href="assets/internship-application-form.pdf" download="IMCA-Internship-OJT-Application-Form.pdf">Download application form (PDF)</a>'}</div><div class="row" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button class="chip ${ui.itab === k ? 'on' : ''}" onclick="ui.itab='${k}';render()">${l}</button>`).join('')}</div>`;
   return h + (ui.itab === 'windows' ? vWindows() : ui.itab === 'companies' ? vCompanies() : vApps());
 }
 function vApps() {
