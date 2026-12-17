@@ -93,6 +93,11 @@
   .login { width:100%; max-width:400px; animation:rise .4s ease both; }
   .login h2 { font-size:24px; margin:0 0 4px; letter-spacing:-.02em; } .login .sub { color:var(--mute); margin:0 0 20px; }
   .login input { width:100%; margin-bottom:12px; } .login .btn { flex:1; padding:11px; } .login .row { margin:4px 0 14px; flex-wrap:nowrap; }
+  .tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; background:#e9ebf7; padding:5px; border-radius:14px; margin-bottom:20px; }
+  .tabs button { font:inherit; font-weight:600; border:0; background:transparent; color:var(--mute); padding:10px; border-radius:10px; cursor:pointer; transition:all .18s; }
+  .tabs button.on { background:#fff; color:var(--brand); box-shadow:0 2px 8px rgba(79,70,229,.15); }
+  .lnk { color:var(--brand); font-weight:600; text-decoration:none; font-size:13.5px; cursor:pointer; } .lnk:hover { text-decoration:underline; }
+  .login .between { display:flex; justify-content:space-between; align-items:center; margin:2px 0 14px; }
   #toasts { position:fixed; right:20px; bottom:20px; display:grid; gap:10px; z-index:50; max-width:min(380px,90vw); }
   .toast { background:#1b1f3b; color:#fff; padding:13px 16px; border-radius:14px; box-shadow:0 14px 36px rgba(0,0,0,.28); white-space:pre-line; animation:rise .3s ease both; font-size:14px; border-left:4px solid #818cf8; }
   .toast.err { border-left-color:#fb7185; }
@@ -124,7 +129,7 @@ const STATUSES = ['Not registered','Eligible','In process','Placed','Opted out']
 const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[] };
-const ui = { view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
+const ui = { mode:'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS = {
@@ -137,6 +142,7 @@ const ICONS = {
   check:'<path d="M20 6L9 17l-5-5"/>',
   clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+  key:'<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
   inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
 };
 const ico = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -189,7 +195,7 @@ async function loadAll() {
   const att = await fetchAll('attendance', ['session_id', 'roll']);
   const tests = await fetchAll('tests', ['id']);
   const sc = await fetchAll('scores', ['test_id', 'roll']);
-  db.students = stuRows.map(s => ({ roll:s.roll, name:s.name, batch:s.batch || '', email:s.email || '', phone:s.phone || '', cgpa:s.cgpa || '', backlogs:s.backlogs || '', status:s.status || 'Not registered' }));
+  db.students = stuRows.map(s => ({ roll:s.roll, name:s.name, batch:s.batch || '', email:s.email || '', phone:s.phone || '', cgpa:s.cgpa || '', backlogs:s.backlogs || '', status:s.status || 'Not registered', linked:!!s.user_id }));
   const byMod = {};
   db.modules = mods.map(m => (byMod[m.id] = { id:m.id, name:m.name, trainer:m.trainer_name || '', trainerId:m.trainer_id || '', batch:m.batch || '', status:m.status, sessions:[], tests:[] }));
   const bySess = {};
@@ -212,15 +218,25 @@ async function boot() {
     document.body.className = 'guest'; app.innerHTML = `<div class="card" style="max-width:520px;margin:60px auto"><h2>Setup needed</h2><p>Add the Supabase publishable key to <code>config.js</code>, then reload.</p></div>`;
     return;
   }
-  sb = supabase.createClient(CFG.url, CFG.key);
+  sb = supabase.createClient(CFG.url, CFG.key, { auth:{ flowType:'implicit', detectSessionInUrl:true } });
+  sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { ui.authView = 'newpass'; renderLogin(); } });
   const { data } = await sb.auth.getSession();
+  if (/type=recovery/.test(location.hash) || ui.authView === 'newpass') { ui.authView = 'newpass'; return renderLogin(); }
   if (!data.session) return renderLogin();
   try { await enter(data.session.user); }
   catch (e) { app.innerHTML = `<div class="card"><h2>Could not load your account</h2><p class="bad">${esc(e.message)}</p><p>Check that the database setup (schema.sql) was run in Supabase.</p><button class="btn" onclick="logout()">Sign out</button></div>`; }
 }
-async function enter(user) {
+async function enter(user, mode) {
   const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single();
   if (error) throw error;
+  if (mode === 'staff' && data.role === 'student') {
+    await sb.auth.signOut(); ui.authView = 'login'; renderLogin();
+    return alert('This is a student account. Use the Student tab to sign in. Trainers: ask the coordinator to set your role to Trainer first.');
+  }
+  if (mode === 'student' && data.role !== 'student') {
+    await sb.auth.signOut(); ui.authView = 'login'; ui.mode = 'staff'; renderLogin();
+    return alert('This is an admin or trainer account. Please sign in here, on the Admin / Trainer tab.');
+  }
   me = data;
   await loadAll();
   ui.view = me.role === 'coordinator' ? 'dashboard' : me.role === 'trainer' ? 'modules' : 'mine';
@@ -230,37 +246,71 @@ function renderLogin() {
   document.body.className = 'guest';
   document.getElementById('nav').innerHTML = '';
   document.getElementById('who').innerHTML = '';
+  const stu = ui.mode === 'student';
+  let form;
+  if (ui.authView === 'forgot') {
+    form = `<h2>Reset your password</h2><p class="sub">Enter your email and we will send you a link to choose a new password.</p>
+      <input id="f_email" type="email" placeholder="Email" onkeydown="if(event.key==='Enter')doForgot()">
+      <div class="row"><button class="btn" onclick="doForgot()">Send reset link</button><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back</button></div>`;
+  } else if (ui.authView === 'newpass') {
+    form = `<h2>Choose a new password</h2><p class="sub">Enter a password of at least 6 characters.</p>
+      <input id="n_pass" type="password" placeholder="New password" autocomplete="new-password">
+      <input id="n_pass2" type="password" placeholder="Repeat new password" autocomplete="new-password" onkeydown="if(event.key==='Enter')doNewPass()">
+      <div class="row"><button class="btn" onclick="doNewPass()">Save password</button></div>`;
+  } else {
+    form = `<div class="tabs"><button class="${stu ? 'on' : ''}" onclick="setMode('student')">Student</button><button class="${stu ? '' : 'on'}" onclick="setMode('staff')">Admin / Trainer</button></div>
+      <h2>${stu ? 'Student sign in' : 'Admin and trainer sign in'}</h2><p class="sub">${stu ? 'Use the email the placement cell has on record for you.' : 'For the placement coordinator and visiting trainers.'}</p>
+      <input id="l_name" placeholder="Full name (only to create an account)">
+      <input id="l_email" type="email" placeholder="Email" autocomplete="username">
+      <input id="l_pass" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+      <div class="between"><span></span><a class="lnk" onclick="ui.authView='forgot';renderLogin()">Forgot password?</a></div>
+      <div class="row"><button class="btn" onclick="doLogin()">Sign in</button><button class="btn alt" onclick="doSignup()">Create account</button></div>
+      <p class="mute" style="font-size:12.5px">${stu ? 'First time? Click Create account using your registered email, then sign in.' : 'Trainers: create an account, then ask the coordinator to set your role to Trainer.'}</p>`;
+  }
   document.getElementById('app').innerHTML = `<div class="guestwrap"><div class="hero"><div class="logo">IM</div>
     <h1>IMCA Placement and Training Portal</h1><p>One place for training classes, attendance, scores and placement drives.</p>
-    <ul><li><i>${ico('check', 16)}</i>Attendance and test scores in one tap</li><li><i>${ico('users', 16)}</i>Separate access for coordinator, trainers and students</li><li><i>${ico('grid', 16)}</i>Live dashboard of placement progress</li></ul></div>
-    <div class="formside"><div class="login"><h2>Welcome</h2><p class="sub">Sign in, or create your account.</p>
-    <input id="l_name" placeholder="Full name (only to create an account)">
-    <input id="l_email" type="email" placeholder="Email" autocomplete="username">
-    <input id="l_pass" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
-    <div class="row"><button class="btn" onclick="doLogin()">Sign in</button><button class="btn alt" onclick="doSignup()">Create account</button></div>
-    <p class="mute" style="font-size:12.5px">Students: use the email the placement cell has on record. Trainers: create an account, then ask the coordinator to set your role.</p></div></div></div>`;
+    <ul><li><i>${ico('check', 16)}</i>Attendance and test scores in one tap</li><li><i>${ico('users', 16)}</i>Separate sign in for students, trainers and the coordinator</li><li><i>${ico('grid', 16)}</i>Live dashboard of placement progress</li></ul></div>
+    <div class="formside"><div class="login">${form}</div></div></div>`;
 }
+function setMode(m) { ui.mode = m; renderLogin(); }
 const val = id => document.getElementById(id).value.trim();
 async function doLogin() {
   const { data, error } = await sb.auth.signInWithPassword({ email:val('l_email'), password:document.getElementById('l_pass').value });
   if (error) return alert(error.message);
-  try { await enter(data.user); } catch (e) { alert(e.message); }
+  try { await enter(data.user, ui.mode); } catch (e) { alert(e.message); }
 }
 async function doSignup() {
   const email = val('l_email'), password = document.getElementById('l_pass').value;
   if (!email || password.length < 6) return alert('Enter an email and a password of at least 6 characters.');
   const { data, error } = await sb.auth.signUp({ email, password, options:{ data:{ full_name:val('l_name') } } });
   if (error) return alert(error.message);
-  if (data.session) { try { await enter(data.user); } catch (e) { alert(e.message); } }
+  if (data.session) { try { await enter(data.user, ui.mode); } catch (e) { alert(e.message); } }
   else alert('Account created. Check your email to confirm it, then sign in.');
+}
+async function doForgot() {
+  const email = val('f_email');
+  if (!email) return alert('Enter your email.');
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo:location.origin + location.pathname });
+  if (error) return alert(error.message);
+  alert('If this email has an account, a reset link has been sent. Check your inbox and spam folder.');
+  ui.authView = 'login'; renderLogin();
+}
+async function doNewPass() {
+  const p = document.getElementById('n_pass').value, p2 = document.getElementById('n_pass2').value;
+  if (p.length < 6) return alert('The password must be at least 6 characters.');
+  if (p !== p2) return alert('The two passwords do not match.');
+  const { error } = await sb.auth.updateUser({ password:p });
+  if (error) return alert(error.message);
+  history.replaceState(null, '', location.pathname); alert('Password updated.');
+  ui.authView = 'login'; location.reload();
 }
 async function logout() { await sb.auth.signOut(); location.reload(); }
 
 /* ---------- Navigation ---------- */
 function views() {
-  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['users','Users','shield'],['data','Export','download']];
-  if (me.role === 'trainer') return [['modules','My modules','book']];
-  return [['mine','My records','user']];
+  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
+  if (me.role === 'trainer') return [['modules','My modules','book'],['account','Account','key']];
+  return [['mine','My records','user'],['account','Account','key']];
 }
 const TITLES = {
   dashboard:['Dashboard', 'Placement status and the students who need attention'],
@@ -268,7 +318,8 @@ const TITLES = {
   modules:['Training modules', 'Sessions, attendance and test scores for each module'],
   users:['Users', 'Control who can sign in and what they can do'],
   data:['Export', 'Download your data as an Excel workbook'],
-  mine:['My records', 'Your attendance, scores and placement status']
+  mine:['My records', 'Your attendance, scores and placement status'],
+  account:['Account', 'Your sign-in details and password']
 };
 function setView(v) { ui.view = v; render(); }
 function render() {
@@ -278,7 +329,25 @@ function render() {
   const t = TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
   document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><h1>${title[0]}</h1><p>${title[1]}</p></div>` +
-    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine })[ui.view]() + `</div>`;
+    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, account:vAccount })[ui.view]() + `</div>`;
+}
+
+/* ---------- Account ---------- */
+function vAccount() {
+  return `<div class="card" style="max-width:520px"><h2>Your account</h2>
+    <p class="mute" style="margin:0 0 4px">Signed in as</p><p style="margin:0 0 4px"><b>${esc(me.full_name || me.email)}</b></p><p class="mute" style="margin:0 0 14px">${esc(me.email)} &middot; <span class="pill">${esc(me.role)}</span></p>
+    <button class="btn alt" onclick="logout()">Sign out</button></div>
+  <div class="card" style="max-width:520px"><h2>Change password</h2>
+    <div class="row"><input id="c_pass" type="password" placeholder="New password" autocomplete="new-password"><input id="c_pass2" type="password" placeholder="Repeat new password" autocomplete="new-password">
+    <button class="btn" onclick="changePass()">Update password</button></div></div>`;
+}
+async function changePass() {
+  const p = document.getElementById('c_pass').value, p2 = document.getElementById('c_pass2').value;
+  if (p.length < 6) return alert('The password must be at least 6 characters.');
+  if (p !== p2) return alert('The two passwords do not match.');
+  const { error } = await sb.auth.updateUser({ password:p });
+  if (error) return alert(error.message);
+  alert('Password updated.'); render();
 }
 
 /* ---------- Student: my records ---------- */
@@ -340,8 +409,9 @@ function vStudents() {
     <input type="file" accept=".xlsx,.xls,.csv" onchange="importStudents(this.files[0])"></div></div>
   <div class="card"><h2>Students (${list.length})</h2>
   <div class="row"><input placeholder="Search roll, name or batch" value="${esc(ui.q)}" oninput="ui.q=this.value;renderKeep(this)"></div>`;
-  h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Status</th><th></th></tr>` +
+  h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Login</th><th>Status</th><th></th></tr>` +
     list.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(s.batch)}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
+      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Signed up</span>' : '<span class="mute">Not yet</span>'}</td>
       <td><select class="st" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus('${esc(s.roll)}',this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
       <td><button class="btn del" onclick="delStudent('${esc(s.roll)}')">Delete</button></td></tr>`).join('') + `</table></div>` : empty('No students found.');
   return h + `</div>`;
