@@ -4,16 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IMCA Placement and Training Portal</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="config.js"></script>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --mute:#667085; --line:#e4e7ec; --brand:#2f5fd0; --good:#12805c; --warn:#b54708; --bad:#b42318; }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); }
   header { background:var(--brand); color:#fff; padding:12px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
   header h1 { font-size:17px; margin:0; font-weight:600; }
-  nav { display:flex; gap:4px; flex-wrap:wrap; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; flex:1; }
   nav button { background:transparent; color:#dbe5ff; border:0; padding:7px 12px; border-radius:6px; cursor:pointer; font-size:14px; }
   nav button.on, nav button:hover { background:rgba(255,255,255,.18); color:#fff; }
+  .who { font-size:13px; color:#dbe5ff; display:flex; gap:10px; align-items:center; }
+  .who button { background:rgba(255,255,255,.18); color:#fff; border:0; padding:5px 10px; border-radius:6px; cursor:pointer; }
   main { max-width:1100px; margin:20px auto; padding:0 16px 60px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
   .card h2 { margin:0 0 10px; font-size:16px; }
@@ -37,64 +41,168 @@
   .mute { color:var(--mute); }
   .note { background:#fffaeb; border:1px solid #fedf89; color:#7a4a05; padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:16px; }
   .empty { color:var(--mute); padding:14px 0; }
+  .login { max-width:380px; margin:60px auto; }
+  .login input { width:100%; margin-bottom:10px; }
+  .login .row { margin-bottom:0; }
 </style>
 </head>
 <body>
 <header>
   <h1>IMCA Placement and Training Portal</h1>
   <nav id="nav"></nav>
+  <div class="who" id="who"></div>
 </header>
-<main id="app"></main>
+<main id="app"><div class="empty">Loading...</div></main>
 
 <script>
-/* ---------- Data layer ---------- */
-const KEY = 'imca_portal_v1';
-let db = load();
-const ui = { view:'dashboard', modId:null, sessId:null, testId:null, q:'', threshold:75 };
-
-function load() {
-  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.students && d.modules) return d; } catch (e) {}
-  return { students:[], modules:[] };
-}
-function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
-const uid = () => Math.random().toString(36).slice(2, 9);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* ---------- State ---------- */
 const STATUSES = ['Not registered','Eligible','In process','Placed','Opted out'];
 const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
+let sb = null, me = null;
+let db = { students:[], modules:[], users:[] };
+const ui = { view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isC = () => me && me.role === 'coordinator';
 const mod = () => db.modules.find(m => m.id === ui.modId);
 const enrolled = m => db.students.filter(s => !m.batch || s.batch === m.batch);
 function attPct(m, roll) {
   if (!m.sessions.length) return null;
-  const p = m.sessions.filter(s => s.att[roll]).length;
-  return Math.round(100 * p / m.sessions.length);
+  return Math.round(100 * m.sessions.filter(s => s.att[roll]).length / m.sessions.length);
 }
 function avgScore(m, roll) {
-  const v = m.tests.filter(t => t.scores[roll] !== undefined && t.scores[roll] !== '').map(t => 100 * t.scores[roll] / t.max);
+  const v = m.tests.filter(t => t.scores[roll] !== undefined).map(t => 100 * t.scores[roll] / t.max);
   return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
 }
 
-/* ---------- Navigation ---------- */
-const VIEWS = [['dashboard','Dashboard'],['students','Students'],['modules','Training modules'],['data','Backup and export']];
-function setView(v) { ui.view = v; render(); }
-function render() {
-  document.getElementById('nav').innerHTML = VIEWS.map(([k, l]) =>
-    `<button class="${ui.view === k ? 'on' : ''}" onclick="setView('${k}')">${l}</button>`).join('');
-  const app = document.getElementById('app');
-  app.innerHTML = ({ dashboard:vDash, students:vStudents, modules:vModules, data:vData })[ui.view]();
+/* ---------- Database helpers ---------- */
+async function q(p) {
+  const { data, error } = await p;
+  if (error) { alert(error.message); throw error; }
+  return data;
+}
+async function fetchAll(table, order) {
+  let out = [], from = 0;
+  for (;;) {
+    let r = sb.from(table).select('*');
+    order.forEach(c => r = r.order(c));
+    const { data, error } = await r.range(from, from + 999);
+    if (error) throw error;
+    out = out.concat(data);
+    if (data.length < 1000) break;
+    from += 1000;
+  }
+  return out;
+}
+async function loadAll() {
+  const stuRows = await fetchAll(me.role === 'trainer' ? 'roster' : 'students', ['roll']);
+  const mods = await fetchAll('modules', ['name', 'id']);
+  const sess = await fetchAll('sessions', ['session_date', 'id']);
+  const att = await fetchAll('attendance', ['session_id', 'roll']);
+  const tests = await fetchAll('tests', ['id']);
+  const sc = await fetchAll('scores', ['test_id', 'roll']);
+  db.students = stuRows.map(s => ({ roll:s.roll, name:s.name, batch:s.batch || '', email:s.email || '', phone:s.phone || '', cgpa:s.cgpa || '', backlogs:s.backlogs || '', status:s.status || 'Not registered' }));
+  const byMod = {};
+  db.modules = mods.map(m => (byMod[m.id] = { id:m.id, name:m.name, trainer:m.trainer_name || '', trainerId:m.trainer_id || '', batch:m.batch || '', status:m.status, sessions:[], tests:[] }));
+  const bySess = {};
+  sess.forEach(s => { const m = byMod[s.module_id]; if (!m) return; const o = { id:s.id, date:s.session_date, topic:s.topic || '', att:{} }; bySess[s.id] = o; m.sessions.push(o); });
+  att.forEach(a => { if (bySess[a.session_id]) bySess[a.session_id].att[a.roll] = a.present; });
+  const byTest = {};
+  tests.forEach(t => { const m = byMod[t.module_id]; if (!m) return; const o = { id:t.id, name:t.name, max:Number(t.max_marks), date:t.test_date || '', scores:{} }; byTest[t.id] = o; m.tests.push(o); });
+  sc.forEach(s => { if (byTest[s.test_id]) byTest[s.test_id].scores[s.roll] = Number(s.marks); });
+  db.users = isC() ? await fetchAll('profiles', ['email']) : [];
 }
 
-/* ---------- Dashboard ---------- */
+/* ---------- Start up and login ---------- */
+async function boot() {
+  const app = document.getElementById('app');
+  if (!window.CFG || String(CFG.key).startsWith('PASTE')) {
+    app.innerHTML = `<div class="card"><h2>Setup needed</h2><p>Add the Supabase publishable key to <code>config.js</code>, then reload.</p></div>`;
+    return;
+  }
+  sb = supabase.createClient(CFG.url, CFG.key);
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return renderLogin();
+  try { await enter(data.session.user); }
+  catch (e) { app.innerHTML = `<div class="card"><h2>Could not load your account</h2><p class="bad">${esc(e.message)}</p><p>Check that the database setup (schema.sql) was run in Supabase.</p><button class="btn" onclick="logout()">Sign out</button></div>`; }
+}
+async function enter(user) {
+  const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single();
+  if (error) throw error;
+  me = data;
+  await loadAll();
+  ui.view = me.role === 'coordinator' ? 'dashboard' : me.role === 'trainer' ? 'modules' : 'mine';
+  render();
+}
+function renderLogin() {
+  document.getElementById('nav').innerHTML = '';
+  document.getElementById('who').innerHTML = '';
+  document.getElementById('app').innerHTML = `<div class="card login"><h2>Sign in</h2>
+    <input id="l_name" placeholder="Full name (only needed to create an account)">
+    <input id="l_email" type="email" placeholder="Email" autocomplete="username">
+    <input id="l_pass" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    <div class="row"><button class="btn" onclick="doLogin()">Sign in</button><button class="btn alt" onclick="doSignup()">Create account</button></div>
+    <p class="mute" style="font-size:12px">Students: create your account with the email the placement cell has on record. Trainers: create an account, then ask the coordinator to set your role.</p></div>`;
+}
+const val = id => document.getElementById(id).value.trim();
+async function doLogin() {
+  const { data, error } = await sb.auth.signInWithPassword({ email:val('l_email'), password:document.getElementById('l_pass').value });
+  if (error) return alert(error.message);
+  try { await enter(data.user); } catch (e) { alert(e.message); }
+}
+async function doSignup() {
+  const email = val('l_email'), password = document.getElementById('l_pass').value;
+  if (!email || password.length < 6) return alert('Enter an email and a password of at least 6 characters.');
+  const { data, error } = await sb.auth.signUp({ email, password, options:{ data:{ full_name:val('l_name') } } });
+  if (error) return alert(error.message);
+  if (data.session) { try { await enter(data.user); } catch (e) { alert(e.message); } }
+  else alert('Account created. Check your email to confirm it, then sign in.');
+}
+async function logout() { await sb.auth.signOut(); location.reload(); }
+
+/* ---------- Navigation ---------- */
+function views() {
+  if (me.role === 'coordinator') return [['dashboard','Dashboard'],['students','Students'],['modules','Training modules'],['users','Users'],['data','Export']];
+  if (me.role === 'trainer') return [['modules','My modules']];
+  return [['mine','My records']];
+}
+function setView(v) { ui.view = v; render(); }
+function render() {
+  document.getElementById('nav').innerHTML = views().map(([k, l]) => `<button class="${ui.view === k ? 'on' : ''}" onclick="setView('${k}')">${l}</button>`).join('');
+  document.getElementById('who').innerHTML = `<span>${esc(me.full_name || me.email)} <span class="pill">${esc(me.role)}</span></span><button onclick="logout()">Sign out</button>`;
+  document.getElementById('app').innerHTML = ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine })[ui.view]();
+}
+
+/* ---------- Student: my records ---------- */
+function vMine() {
+  const s = db.students[0];
+  if (!s) return `<div class="card"><h2>No student record linked</h2><p>Ask the placement coordinator to add your roll number with this email address: <b>${esc(me.email)}</b>. Then sign out and sign in again.</p></div>`;
+  let h = `<div class="card"><h2>${esc(s.name)}</h2><div class="grid">
+    <div class="stat"><b style="font-size:18px">${esc(s.roll)}</b><span>Roll no</span></div>
+    <div class="stat"><b style="font-size:18px">${esc(s.batch || '-')}</b><span>Batch</span></div>
+    <div class="stat"><b style="font-size:18px">${esc(s.cgpa || '-')}</b><span>CGPA</span></div>
+    <div class="stat"><b style="font-size:18px">${esc(s.status)}</b><span>Placement status</span></div></div></div>`;
+  if (!db.modules.length) return h + `<div class="card"><div class="empty">No training modules for your batch yet.</div></div>`;
+  db.modules.forEach(m => {
+    const a = attPct(m, s.roll), sc = avgScore(m, s.roll);
+    h += `<div class="card"><h2>${esc(m.name)} <span class="pill">${esc(m.status)}</span></h2>
+      <p class="mute">Trainer: ${esc(m.trainer || '-')} &middot; Attendance: <b class="${a !== null && a < 75 ? 'bad' : ''}">${a === null ? '-' : a + '%'}</b> &middot; Average score: <b>${sc === null ? '-' : sc + '%'}</b></p>`;
+    if (m.sessions.length) h += `<div class="scroll"><table><tr><th>Date</th><th>Topic</th><th>Attendance</th></tr>${m.sessions.map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.topic)}</td><td class="${x.att[s.roll] ? 'good' : 'bad'}">${x.att[s.roll] ? 'Present' : 'Absent'}</td></tr>`).join('')}</table></div>`;
+    if (m.tests.length) h += `<div class="scroll"><table><tr><th>Test</th><th>Date</th><th>Marks</th></tr>${m.tests.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.date)}</td><td>${t.scores[s.roll] === undefined ? '-' : t.scores[s.roll] + ' / ' + t.max}</td></tr>`).join('')}</table></div>`;
+    h += `</div>`;
+  });
+  return h;
+}
+
+/* ---------- Coordinator: dashboard ---------- */
 function vDash() {
   const n = db.students.length;
   const by = s => db.students.filter(x => x.status === s).length;
-  let h = `<div class="note">Data is stored in this browser only. Use "Backup and export" regularly to save a copy.</div>
-  <div class="grid">
+  let h = `<div class="grid">
     <div class="stat"><b>${n}</b><span>Students</span></div>
     <div class="stat"><b>${by('Placed')}</b><span>Placed</span></div>
     <div class="stat"><b>${by('Eligible') + by('In process')}</b><span>Eligible or in process</span></div>
-    <div class="stat"><b>${db.modules.length}</b><span>Training modules</span></div>
-  </div><br>`;
+    <div class="stat"><b>${db.modules.length}</b><span>Training modules</span></div></div><br>`;
   h += `<div class="card"><h2>Placement status</h2>` + (n ? `<table><tr>${STATUSES.map(s => `<th>${s}</th>`).join('')}</tr><tr>${STATUSES.map(s => `<td>${by(s)}</td>`).join('')}</tr></table>` : `<div class="empty">No students yet. Add or import them under Students.</div>`) + `</div>`;
   h += `<div class="card"><h2>Students at risk</h2><div class="row"><label>Attendance below</label><input type="number" min="0" max="100" value="${ui.threshold}" onchange="ui.threshold=+this.value;render()"> <span class="mute">%</span></div>`;
   let rows = '';
@@ -103,28 +211,24 @@ function vDash() {
     if (a !== null && a < ui.threshold) rows += `<tr><td>${esc(s.roll)}</td><td>${esc(s.name)}</td><td>${esc(m.name)}</td><td class="bad">${a}%</td><td>${sc === null ? '-' : sc + '%'}</td></tr>`;
   }));
   h += rows ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Module</th><th>Attendance</th><th>Avg score</th></tr>${rows}</table></div>` : `<div class="empty">No student is below the threshold.</div>`;
-  h += `</div>`;
-  h += `<div class="card"><h2>Module summary</h2>` + (db.modules.length ? `<table><tr><th>Module</th><th>Trainer</th><th>Batch</th><th>Status</th><th>Sessions</th><th>Tests</th><th>Avg attendance</th></tr>` +
+  h += `</div><div class="card"><h2>Module summary</h2>` + (db.modules.length ? `<table><tr><th>Module</th><th>Trainer</th><th>Batch</th><th>Status</th><th>Sessions</th><th>Tests</th><th>Avg attendance</th></tr>` +
     db.modules.map(m => {
-      const e = enrolled(m), p = e.map(s => attPct(m, s.roll)).filter(x => x !== null);
-      const avg = p.length ? Math.round(p.reduce((a, b) => a + b, 0) / p.length) + '%' : '-';
-      return `<tr><td>${esc(m.name)}</td><td>${esc(m.trainer)}</td><td>${esc(m.batch || 'All')}</td><td><span class="pill">${esc(m.status)}</span></td><td>${m.sessions.length}</td><td>${m.tests.length}</td><td>${avg}</td></tr>`;
+      const p = enrolled(m).map(s => attPct(m, s.roll)).filter(x => x !== null);
+      return `<tr><td>${esc(m.name)}</td><td>${esc(m.trainer)}</td><td>${esc(m.batch || 'All')}</td><td><span class="pill">${esc(m.status)}</span></td><td>${m.sessions.length}</td><td>${m.tests.length}</td><td>${p.length ? Math.round(p.reduce((a, b) => a + b, 0) / p.length) + '%' : '-'}</td></tr>`;
     }).join('') + `</table>` : `<div class="empty">No modules yet.</div>`) + `</div>`;
   return h;
 }
 
-/* ---------- Students ---------- */
+/* ---------- Coordinator: students ---------- */
 function vStudents() {
-  const q = ui.q.toLowerCase();
-  const list = db.students.filter(s => !q || (s.roll + s.name + s.batch).toLowerCase().includes(q));
-  let h = `<div class="card"><h2>Add student</h2>
-  <div class="row">
+  const qq = ui.q.toLowerCase();
+  const list = db.students.filter(s => !qq || (s.roll + s.name + s.batch).toLowerCase().includes(qq));
+  let h = `<div class="card"><h2>Add student</h2><div class="row">
     <input id="s_roll" placeholder="Roll no"><input id="s_name" placeholder="Name"><input id="s_batch" placeholder="Batch (e.g. 2022-27)">
-    <input id="s_email" placeholder="Email"><input id="s_phone" placeholder="Phone">
+    <input id="s_email" placeholder="Email (student signs up with this)"><input id="s_phone" placeholder="Phone">
     <input id="s_cgpa" type="number" step="0.01" placeholder="CGPA"><input id="s_back" type="number" placeholder="Backlogs">
-    <button class="btn" onclick="addStudent()">Add</button>
-  </div>
-  <div class="row"><label>Import from Excel or CSV (columns: Roll, Name, Batch, Email, Phone, CGPA, Backlogs, Status)</label>
+    <button class="btn" onclick="addStudent()">Add</button></div>
+    <div class="row"><label>Import from Excel or CSV (needs Roll and Name columns; Batch, Email, Phone, CGPA, Backlogs, Status optional)</label>
     <input type="file" accept=".xlsx,.xls,.csv" onchange="importStudents(this.files[0])"></div></div>
   <div class="card"><h2>Students (${list.length})</h2>
   <div class="row"><input placeholder="Search roll, name or batch" value="${esc(ui.q)}" oninput="ui.q=this.value;renderKeep(this)"></div>`;
@@ -135,20 +239,21 @@ function vStudents() {
   return h + `</div>`;
 }
 function renderKeep(el) { const p = el.selectionStart; render(); const n = document.querySelector('input[placeholder^="Search"]'); n.focus(); n.setSelectionRange(p, p); }
-function addStudent() {
-  const g = id => document.getElementById(id).value.trim();
-  const roll = g('s_roll'), name = g('s_name');
+async function addStudent() {
+  const roll = val('s_roll'), name = val('s_name');
   if (!roll || !name) return alert('Roll no and name are required.');
-  if (db.students.some(s => s.roll === roll)) return alert('This roll number already exists.');
-  db.students.push({ roll, name, batch:g('s_batch'), email:g('s_email'), phone:g('s_phone'), cgpa:g('s_cgpa'), backlogs:g('s_back'), status:'Not registered' });
-  save(); render();
+  await q(sb.from('students').insert({ roll, name, batch:val('s_batch'), email:val('s_email'), phone:val('s_phone'), cgpa:val('s_cgpa'), backlogs:val('s_back'), status:'Not registered' }));
+  await loadAll(); render();
 }
-function setStatus(roll, v) { db.students.find(s => s.roll === roll).status = v; save(); }
-function delStudent(roll) { if (confirm('Delete ' + roll + ' and all their records?')) { db.students = db.students.filter(s => s.roll !== roll); save(); render(); } }
+async function setStatus(roll, v) { db.students.find(s => s.roll === roll).status = v; await q(sb.from('students').update({ status:v }).eq('roll', roll)); }
+async function delStudent(roll) {
+  if (!confirm('Delete ' + roll + ' and all their attendance and scores?')) return;
+  await q(sb.from('students').delete().eq('roll', roll)); await loadAll(); render();
+}
 function importStudents(file) {
   if (!file) return;
   const r = new FileReader();
-  r.onload = e => {
+  r.onload = async e => {
     const wb = XLSX.read(e.target.result, { type:'array' });
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:'' });
     const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -167,50 +272,76 @@ function importStudents(file) {
     }
     if (hi < 0) {
       const seen = (rows.find(x => x.some(v => String(v).trim())) || []).filter(v => String(v).trim()).join(', ');
-      alert('Could not find a Roll column and a Name column.\n\nColumns seen: ' + (seen || 'none') + '\n\nRename the headers to include "Roll" and "Name" and try again.');
-      return;
+      return alert('Could not find a Roll column and a Name column.\n\nColumns seen: ' + (seen || 'none') + '\n\nRename the headers to include "Roll" and "Name" and try again.');
     }
-    const val = (row, i) => i >= 0 ? String(row[i] ?? '').trim() : '';
-    let add = 0, dup = 0, bad = 0;
+    const cell = (row, i) => i >= 0 ? String(row[i] ?? '').trim() : '';
+    const have = new Set(db.students.map(s => s.roll));
+    const out = []; let dup = 0, bad = 0;
     rows.slice(hi + 1).forEach(row => {
       if (!row.some(v => String(v).trim())) return;
-      const roll = val(row, c.roll), name = val(row, c.name);
+      const roll = cell(row, c.roll), name = cell(row, c.name);
       if (!roll || !name) { bad++; return; }
-      if (db.students.some(s => s.roll === roll)) { dup++; return; }
-      const st = val(row, c.status);
-      db.students.push({ roll, name, batch:val(row, c.batch), email:val(row, c.email), phone:val(row, c.phone), cgpa:val(row, c.cgpa), backlogs:val(row, c.backlogs), status:STATUSES.includes(st) ? st : 'Not registered' });
-      add++;
+      if (have.has(roll)) { dup++; return; }
+      have.add(roll);
+      const st = cell(row, c.status);
+      out.push({ roll, name, batch:cell(row, c.batch), email:cell(row, c.email), phone:cell(row, c.phone), cgpa:cell(row, c.cgpa), backlogs:cell(row, c.backlogs), status:STATUSES.includes(st) ? st : 'Not registered' });
     });
-    save(); render();
-    alert(add + ' students imported.\n' + dup + ' skipped as duplicate roll numbers.\n' + bad + ' skipped for a missing roll number or name.');
+    try {
+      for (let i = 0; i < out.length; i += 200) await q(sb.from('students').insert(out.slice(i, i + 200)));
+    } catch (x) { await loadAll(); render(); return; }
+    await loadAll(); render();
+    alert(out.length + ' students imported.\n' + dup + ' skipped as duplicate roll numbers.\n' + bad + ' skipped for a missing roll number or name.');
   };
   r.readAsArrayBuffer(file);
 }
 
+/* ---------- Users (coordinator) ---------- */
+function vUsers() {
+  return `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. Set a role to Trainer for visiting faculty, then assign them to a module. The first account (you) is the coordinator.</p>` +
+    (db.users.length ? `<div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Roll</th><th>Role</th></tr>` + db.users.map(u =>
+      `<tr><td>${esc(u.full_name)}</td><td>${esc(u.email)}</td><td>${esc(u.roll)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
+      `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td></tr>`).join('') + `</table></div>` : `<div class="empty">No users.</div>`) + `</div>`;
+}
+async function setRole(id, role) {
+  if (role === 'coordinator' && !confirm('A coordinator can see and change all data. Continue?')) return render();
+  await q(sb.from('profiles').update({ role }).eq('id', id)); await loadAll(); render();
+}
+
 /* ---------- Modules ---------- */
 function vModules() {
-  let h = `<div class="card"><h2>New training module</h2><div class="row">
-    <input id="m_name" placeholder="Module name (e.g. Aptitude)" value="Aptitude"><input id="m_trainer" placeholder="Trainer">
-    <input id="m_batch" placeholder="Batch (blank = all)"><select id="m_status">${MOD_STATUS.map(x => `<option ${x === 'Ongoing' ? 'selected' : ''}>${x}</option>`).join('')}</select>
-    <button class="btn" onclick="addModule()">Create</button></div></div>`;
+  let h = '';
+  if (isC()) {
+    const trainers = db.users.filter(u => u.role === 'trainer');
+    h += `<div class="card"><h2>New training module</h2><div class="row">
+      <input id="m_name" placeholder="Module name (e.g. Aptitude)" value="Aptitude"><input id="m_trainer" placeholder="Trainer name">
+      <select id="m_tid"><option value="">Trainer account (optional)</option>${trainers.map(u => `<option value="${u.id}">${esc(u.full_name || u.email)}</option>`).join('')}</select>
+      <input id="m_batch" placeholder="Batch (blank = all)"><select id="m_status">${MOD_STATUS.map(x => `<option ${x === 'Ongoing' ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <button class="btn" onclick="addModule()">Create</button></div></div>`;
+  }
   h += `<div class="card"><h2>Modules</h2>` + (db.modules.length ? `<div class="row">` + db.modules.map(m =>
-    `<button class="btn ${m.id === ui.modId ? '' : 'alt'}" onclick="ui.modId='${m.id}';ui.sessId=null;ui.testId=null;render()">${esc(m.name)} (${esc(m.batch || 'All')})</button>`).join('') + `</div>` : `<div class="empty">Create a module to begin.</div>`) + `</div>`;
+    `<button class="btn ${m.id === ui.modId ? '' : 'alt'}" onclick="ui.modId='${m.id}';ui.sessId=null;ui.testId=null;render()">${esc(m.name)} (${esc(m.batch || 'All')})</button>`).join('') + `</div>` : `<div class="empty">${isC() ? 'Create a module to begin.' : 'No modules are assigned to you yet. Ask the coordinator.'}</div>`) + `</div>`;
   const m = mod();
   if (!m) return h;
-  h += `<div class="card"><h2>${esc(m.name)} <span class="pill">${esc(m.status)}</span></h2>
-    <div class="row"><label>Trainer</label><input value="${esc(m.trainer)}" onchange="mod().trainer=this.value;save()">
-    <label>Status</label><select onchange="mod().status=this.value;save();render()">${MOD_STATUS.map(x => `<option ${x === m.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
-    <button class="btn del" onclick="delModule()">Delete module</button></div></div>`;
-  h += vSessions(m) + vTests(m) + vResults(m);
-  return h;
+  if (isC()) {
+    const trainers = db.users.filter(u => u.role === 'trainer');
+    h += `<div class="card"><h2>${esc(m.name)} <span class="pill">${esc(m.status)}</span></h2><div class="row">
+      <label>Trainer</label><input value="${esc(m.trainer)}" onchange="updMod('trainer_name',this.value)">
+      <label>Account</label><select onchange="updMod('trainer_id',this.value||null)"><option value="">none</option>${trainers.map(u => `<option value="${u.id}" ${u.id === m.trainerId ? 'selected' : ''}>${esc(u.full_name || u.email)}</option>`).join('')}</select>
+      <label>Status</label><select onchange="updMod('status',this.value)">${MOD_STATUS.map(x => `<option ${x === m.status ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <button class="btn del" onclick="delModule()">Delete module</button></div></div>`;
+  }
+  return h + vSessions(m) + vTests(m) + vResults(m);
 }
-function addModule() {
-  const g = id => document.getElementById(id).value.trim();
-  if (!g('m_name')) return alert('Enter a module name.');
-  const m = { id:uid(), name:g('m_name'), trainer:g('m_trainer'), batch:g('m_batch'), status:g('m_status'), sessions:[], tests:[] };
-  db.modules.push(m); ui.modId = m.id; save(); render();
+async function addModule() {
+  if (!val('m_name')) return alert('Enter a module name.');
+  const row = await q(sb.from('modules').insert({ name:val('m_name'), trainer_name:val('m_trainer'), trainer_id:document.getElementById('m_tid').value || null, batch:val('m_batch'), status:document.getElementById('m_status').value }).select().single());
+  ui.modId = row.id; await loadAll(); render();
 }
-function delModule() { if (confirm('Delete this module with all attendance and scores?')) { db.modules = db.modules.filter(x => x.id !== ui.modId); ui.modId = null; save(); render(); } }
+async function updMod(col, v) { await q(sb.from('modules').update({ [col]:v }).eq('id', ui.modId)); await loadAll(); render(); }
+async function delModule() {
+  if (!confirm('Delete this module with all attendance and scores?')) return;
+  await q(sb.from('modules').delete().eq('id', ui.modId)); ui.modId = null; await loadAll(); render();
+}
 
 function vSessions(m) {
   let h = `<div class="card"><h2>Sessions and attendance</h2><div class="row">
@@ -229,15 +360,27 @@ function vSessions(m) {
   }
   return h + `</div>`;
 }
-function addSession() {
-  const m = mod(), date = document.getElementById('ss_date').value;
+async function addSession() {
+  const date = val('ss_date');
   if (!date) return alert('Pick a date.');
-  const s = { id:uid(), date, topic:document.getElementById('ss_topic').value.trim(), att:{} };
-  m.sessions.push(s); m.sessions.sort((a, b) => a.date.localeCompare(b.date)); ui.sessId = s.id; save(); render();
+  const row = await q(sb.from('sessions').insert({ module_id:ui.modId, session_date:date, topic:val('ss_topic') }).select().single());
+  ui.sessId = row.id; await loadAll(); render();
 }
-function mark(roll, v) { mod().sessions.find(s => s.id === ui.sessId).att[roll] = v; save(); render(); }
-function markAll(v) { const m = mod(), s = m.sessions.find(x => x.id === ui.sessId); enrolled(m).forEach(x => s.att[x.roll] = v); save(); render(); }
-function delSession() { const m = mod(); if (confirm('Delete this session?')) { m.sessions = m.sessions.filter(s => s.id !== ui.sessId); ui.sessId = null; save(); render(); } }
+async function mark(roll, v) {
+  const s = mod().sessions.find(x => x.id === ui.sessId);
+  s.att[roll] = v; render();
+  try { await q(sb.from('attendance').upsert({ session_id:s.id, roll, present:v })); } catch (e) { await loadAll(); render(); }
+}
+async function markAll(v) {
+  const m = mod(), s = m.sessions.find(x => x.id === ui.sessId);
+  const rows = enrolled(m).map(x => ({ session_id:s.id, roll:x.roll, present:v }));
+  rows.forEach(r => s.att[r.roll] = v); render();
+  try { for (let i = 0; i < rows.length; i += 200) await q(sb.from('attendance').upsert(rows.slice(i, i + 200))); } catch (e) { await loadAll(); render(); }
+}
+async function delSession() {
+  if (!confirm('Delete this session?')) return;
+  await q(sb.from('sessions').delete().eq('id', ui.sessId)); ui.sessId = null; await loadAll(); render();
+}
 
 function vTests(m) {
   let h = `<div class="card"><h2>Tests and scores</h2><div class="row">
@@ -253,20 +396,27 @@ function vTests(m) {
   }
   return h + `</div>`;
 }
-function addTest() {
-  const m = mod(), name = document.getElementById('t_name').value.trim(), max = +document.getElementById('t_max').value;
+async function addTest() {
+  const name = val('t_name'), max = +document.getElementById('t_max').value;
   if (!name || !max) return alert('Enter a test name and max marks.');
-  const t = { id:uid(), name, max, date:document.getElementById('t_date').value, scores:{} };
-  m.tests.push(t); ui.testId = t.id; save(); render();
+  const row = await q(sb.from('tests').insert({ module_id:ui.modId, name, max_marks:max, test_date:val('t_date') || null }).select().single());
+  ui.testId = row.id; await loadAll(); render();
 }
-function setScore(roll, v) {
+async function setScore(roll, v) {
   const t = mod().tests.find(x => x.id === ui.testId);
-  if (v === '') delete t.scores[roll];
-  else { const n = +v; if (n < 0 || n > t.max) { alert('Marks must be between 0 and ' + t.max); render(); return; } t.scores[roll] = n; }
-  save();
+  try {
+    if (v === '') { delete t.scores[roll]; await q(sb.from('scores').delete().eq('test_id', t.id).eq('roll', roll)); }
+    else {
+      const n = +v;
+      if (n < 0 || n > t.max) { alert('Marks must be between 0 and ' + t.max); return render(); }
+      t.scores[roll] = n; await q(sb.from('scores').upsert({ test_id:t.id, roll, marks:n }));
+    }
+  } catch (e) { await loadAll(); render(); }
 }
-function delTest() { const m = mod(); if (confirm('Delete this test?')) { m.tests = m.tests.filter(t => t.id !== ui.testId); ui.testId = null; save(); render(); } }
-
+async function delTest() {
+  if (!confirm('Delete this test?')) return;
+  await q(sb.from('tests').delete().eq('id', ui.testId)); ui.testId = null; await loadAll(); render();
+}
 function vResults(m) {
   const e = enrolled(m);
   if (!e.length || (!m.sessions.length && !m.tests.length)) return '';
@@ -275,22 +425,10 @@ function vResults(m) {
       return `<tr><td>${esc(s.roll)}</td><td>${esc(s.name)}</td><td class="${a !== null && a < ui.threshold ? 'bad' : ''}">${a === null ? '-' : a + '%'}</td><td>${sc === null ? '-' : sc + '%'}</td></tr>`; }).join('') + `</table></div></div>`;
 }
 
-/* ---------- Backup and export ---------- */
+/* ---------- Export (coordinator) ---------- */
 function vData() {
   return `<div class="card"><h2>Export to Excel</h2><p class="mute">One workbook: Students, plus attendance and scores for each module.</p>
-    <button class="btn" onclick="exportXlsx()">Download Excel</button></div>
-  <div class="card"><h2>Backup and restore</h2><p class="mute">Your data lives in this browser. Download a backup file often, and restore it on another computer or after clearing the browser.</p>
-    <div class="row"><button class="btn" onclick="backup()">Download backup (.json)</button>
-    <label>Restore from backup</label><input type="file" accept=".json" onchange="restore(this.files[0])"></div></div>
-  <div class="card"><h2>Reset</h2><button class="btn del" onclick="if(confirm('Erase ALL data in this browser?')){db={students:[],modules:[]};ui.modId=null;save();render();}">Erase all data</button></div>`;
-}
-function download(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href); }
-function backup() { download('imca-portal-backup-' + new Date().toISOString().slice(0, 10) + '.json', new Blob([JSON.stringify(db, null, 1)], { type:'application/json' })); }
-function restore(file) {
-  if (!file) return;
-  const r = new FileReader();
-  r.onload = e => { try { const d = JSON.parse(e.target.result); if (!d.students || !d.modules) throw 0; if (confirm('Replace current data with this backup?')) { db = d; save(); render(); } } catch (x) { alert('This is not a valid backup file.'); } };
-  r.readAsText(file);
+    <button class="btn" onclick="exportXlsx()">Download Excel</button></div>`;
 }
 function exportXlsx() {
   const wb = XLSX.utils.book_new();
@@ -309,7 +447,7 @@ function exportXlsx() {
   XLSX.writeFile(wb, 'imca-placement-export.xlsx');
 }
 
-render();
+boot();
 </script>
 </body>
 </html>
