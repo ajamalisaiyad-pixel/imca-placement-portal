@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IMCA Placement and Training Portal</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="vendor/xlsx.full.min.js"></script>
 <script src="config.js"></script>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2433; --mute:#667085; --line:#e4e7ec; --brand:#2f5fd0; --good:#12805c; --warn:#b54708; --bad:#b42318; }
@@ -116,6 +116,10 @@ async function loadAll() {
 /* ---------- Start up and login ---------- */
 async function boot() {
   const app = document.getElementById('app');
+  if (typeof supabase === 'undefined' || typeof XLSX === 'undefined') {
+    app.innerHTML = `<div class="card"><h2>Could not load the page files</h2><p>Check your internet connection and reload with Ctrl + F5. If it still fails, tell the administrator.</p></div>`;
+    return;
+  }
   if (!window.CFG || String(CFG.key).startsWith('PASTE')) {
     app.innerHTML = `<div class="card"><h2>Setup needed</h2><p>Add the Supabase publishable key to <code>config.js</code>, then reload.</p></div>`;
     return;
