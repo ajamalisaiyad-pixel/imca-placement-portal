@@ -22,8 +22,11 @@ Web portal for the IMCA placement cell: students, training modules (aptitude and
 3. Put the project URL and publishable key in `config.js`.
 4. Deploy on Vercel (import this repo, preset Other). Each push to `main` redeploys.
 5. Create the first account on the site. It becomes the coordinator.
-6. Add students (or import Excel). A student signs up with the email listed on their record and is linked automatically.
-7. In the Users tab, set visiting faculty to Trainer, then assign them to a module.
+6. Add students (or import Excel).
+7. Students open the site, click Create account, and sign in. In the Users tab the coordinator links each new account to the right student record (an email match is suggested, never applied automatically). Students see nothing until linked.
+8. In the Users tab, set visiting faculty to Trainer, then assign them to a module.
+
+Existing projects: run `supabase/patch-2-security.sql` once in the SQL Editor (fixes trainer visibility and removes automatic email linking).
 
 ## Notes
 

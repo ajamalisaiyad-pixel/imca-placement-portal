@@ -32,7 +32,7 @@
   .who button:hover { background:rgba(255,255,255,.25); }
   main { padding:30px 34px 70px; max-width:1180px; width:100%; margin:0 auto; }
   body.guest main { max-width:none; padding:0; }
-  .page-h { margin-bottom:22px; } .page-h h1 { margin:0; font-size:26px; letter-spacing:-.02em; } .page-h p { margin:4px 0 0; color:var(--mute); }
+  .page-h { margin-bottom:22px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; } .page-h h1 { margin:0; font-size:26px; letter-spacing:-.02em; } .page-h p { margin:4px 0 0; color:var(--mute); }
   .enter { animation:rise .35s ease both; }
   @keyframes rise { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:20px; margin-bottom:18px; box-shadow:var(--shadow); }
@@ -102,7 +102,8 @@
   .toast { background:#1b1f3b; color:#fff; padding:13px 16px; border-radius:14px; box-shadow:0 14px 36px rgba(0,0,0,.28); white-space:pre-line; animation:rise .3s ease both; font-size:14px; border-left:4px solid #818cf8; }
   .toast.err { border-left-color:#fb7185; }
   @media (max-width:900px) {
-    .shell { grid-template-columns:1fr; }
+    .shell { grid-template-columns:minmax(0,1fr); }
+    aside, nav { min-width:0; max-width:100%; }
     aside { position:static; height:auto; flex-direction:row; flex-wrap:wrap; align-items:center; padding:12px 14px; gap:10px; }
     .brand { padding:0; } .brand span { display:none; }
     nav { flex-direction:row; overflow-x:auto; order:3; flex-basis:100%; } nav button { white-space:nowrap; padding:9px 12px; }
@@ -131,6 +132,7 @@ let sb = null, me = null;
 let db = { students:[], modules:[], users:[] };
 const ui = { mode:'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS = {
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -149,6 +151,7 @@ const ico = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" 
 const av = n => `<span class="av">${esc(String(n || '?').trim().charAt(0))}</span>`;
 const person = (n, sub) => `<div class="nm2">${av(n)}<span>${esc(n)}${sub ? `<br><span class="mute" style="font-size:12px;font-weight:400">${esc(sub)}</span>` : ''}</span></div>`;
 const pbar = p => p === null ? '<span class="mute">-</span>' : `<div class="pcell"><div class="pb"><span class="${p < ui.threshold ? 'lo' : 'ok'}" style="width:${p}%"></span></div><b class="${p < ui.threshold ? 'bad' : ''}">${p}%</b></div>`;
+const batchList = () => `<datalist id="batches">${[...new Set(db.students.map(s => s.batch).filter(Boolean))].map(b => `<option value="${esc(b)}"></option>`).join('')}</datalist>`;
 const wrap = t => `<div class="tablewrap">${t}</div>`;
 const empty = t => `<div class="empty">${ico('inbox', 34)}${t}</div>`;
 function toast(msg, err) {
@@ -170,6 +173,8 @@ function avgScore(m, roll) {
 }
 
 /* ---------- Database helpers ---------- */
+// Errors are already shown to the user by q(); stop the browser logging them again as unhandled.
+window.addEventListener('unhandledrejection', e => e.preventDefault());
 async function q(p) {
   const { data, error } = await p;
   if (error) { alert(error.message); throw error; }
@@ -259,13 +264,13 @@ function renderLogin() {
       <div class="row"><button class="btn" onclick="doNewPass()">Save password</button></div>`;
   } else {
     form = `<div class="tabs"><button class="${stu ? 'on' : ''}" onclick="setMode('student')">Student</button><button class="${stu ? '' : 'on'}" onclick="setMode('staff')">Admin / Trainer</button></div>
-      <h2>${stu ? 'Student sign in' : 'Admin and trainer sign in'}</h2><p class="sub">${stu ? 'Use the email the placement cell has on record for you.' : 'For the placement coordinator and visiting trainers.'}</p>
+      <h2>${stu ? 'Student sign in' : 'Admin and trainer sign in'}</h2><p class="sub">${stu ? 'Sign in to see your attendance, scores and placement status.' : 'For the placement coordinator and visiting trainers.'}</p>
       <input id="l_name" placeholder="Full name (only to create an account)">
       <input id="l_email" type="email" placeholder="Email" autocomplete="username">
       <input id="l_pass" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
       <div class="between"><span></span><a class="lnk" onclick="ui.authView='forgot';renderLogin()">Forgot password?</a></div>
       <div class="row"><button class="btn" onclick="doLogin()">Sign in</button><button class="btn alt" onclick="doSignup()">Create account</button></div>
-      <p class="mute" style="font-size:12.5px">${stu ? 'First time? Click Create account using your registered email, then sign in.' : 'Trainers: create an account, then ask the coordinator to set your role to Trainer.'}</p>`;
+      <p class="mute" style="font-size:12.5px">${stu ? 'First time? Click Create account, then ask the placement cell to link your account to your student record.' : 'Trainers: create an account, then ask the coordinator to set your role to Trainer.'}</p>`;
   }
   document.getElementById('app').innerHTML = `<div class="guestwrap"><div class="hero"><div class="logo">IM</div>
     <h1>IMCA Placement and Training Portal</h1><p>One place for training classes, attendance, scores and placement drives.</p>
@@ -321,6 +326,7 @@ const TITLES = {
   mine:['My records', 'Your attendance, scores and placement status'],
   account:['Account', 'Your sign-in details and password']
 };
+async function refresh() { try { await loadAll(); render(); toast('Data updated'); } catch (e) { alert(e.message); } }
 function setView(v) { ui.view = v; render(); }
 function render() {
   document.body.className = '';
@@ -328,7 +334,7 @@ function render() {
   document.getElementById('who').innerHTML = `${av(me.full_name || me.email)}<div class="nm">${esc(me.full_name || me.email)}<span class="rl">${esc(me.role)}</span></div><button title="Sign out" onclick="logout()">${ico('logout', 17)}</button>`;
   const t = TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
-  document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><h1>${title[0]}</h1><p>${title[1]}</p></div>` +
+  document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><div><h1>${title[0]}</h1><p>${title[1]}</p></div>${ui.view === 'account' ? '' : `<button class="btn alt" onclick="refresh()">Refresh</button>`}</div>` +
     ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, account:vAccount })[ui.view]() + `</div>`;
 }
 
@@ -353,7 +359,7 @@ async function changePass() {
 /* ---------- Student: my records ---------- */
 function vMine() {
   const s = db.students[0];
-  if (!s) return `<div class="card"><h2>No student record linked</h2><p>Ask the placement coordinator to add your roll number with this email address: <b>${esc(me.email)}</b>. Then sign out and sign in again.</p></div>`;
+  if (!s) return `<div class="card"><h2>Waiting for the placement cell</h2><p>Your account is created, but it is not linked to your student record yet. Tell the placement coordinator you have signed up with this email: <b>${esc(me.email)}</b>. After they link it, reload this page.</p><button class="btn" onclick="refresh()">Check again</button></div>`;
   let h = `<div class="grid">
     <div class="stat"><i class="ic c1">${ico('user')}</i><div><b style="font-size:19px">${esc(s.name)}</b><span>Roll ${esc(s.roll)}</span></div></div>
     <div class="stat"><i class="ic c4">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batch || '-')}</b><span>Batch</span></div></div>
@@ -401,19 +407,19 @@ function vStudents() {
   const qq = ui.q.toLowerCase();
   const list = db.students.filter(s => !qq || (s.roll + s.name + s.batch).toLowerCase().includes(qq));
   let h = `<div class="card"><h2>Add student</h2><div class="row">
-    <input id="s_roll" placeholder="Roll no"><input id="s_name" placeholder="Name"><input id="s_batch" placeholder="Batch (e.g. 2022-27)">
-    <input id="s_email" placeholder="Email (student signs up with this)"><input id="s_phone" placeholder="Phone">
+    <input id="s_roll" placeholder="Roll no"><input id="s_name" placeholder="Name"><input id="s_batch" list="batches" placeholder="Batch (e.g. 2022-27)">${batchList()}
+    <input id="s_email" placeholder="Email"><input id="s_phone" placeholder="Phone">
     <input id="s_cgpa" type="number" step="0.01" placeholder="CGPA"><input id="s_back" type="number" placeholder="Backlogs">
     <button class="btn" onclick="addStudent()">Add</button></div>
     <div class="row"><label>Import from Excel or CSV (needs Roll and Name columns; Batch, Email, Phone, CGPA, Backlogs, Status optional)</label>
     <input type="file" accept=".xlsx,.xls,.csv" onchange="importStudents(this.files[0])"></div></div>
   <div class="card"><h2>Students (${list.length})</h2>
   <div class="row"><input placeholder="Search roll, name or batch" value="${esc(ui.q)}" oninput="ui.q=this.value;renderKeep(this)"></div>`;
-  h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Login</th><th>Status</th><th></th></tr>` +
+  h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th></th></tr>` +
     list.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(s.batch)}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
-      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Signed up</span>' : '<span class="mute">Not yet</span>'}</td>
-      <td><select class="st" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus('${esc(s.roll)}',this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-      <td><button class="btn del" onclick="delStudent('${esc(s.roll)}')">Delete</button></td></tr>`).join('') + `</table></div>` : empty('No students found.');
+      <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : '<span class="mute">Not linked</span>'}</td>
+      <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+      <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>` : empty('No students found.');
   return h + `</div>`;
 }
 function renderKeep(el) { const p = el.selectionStart; render(); const n = document.querySelector('input[placeholder^="Search"]'); n.focus(); n.setSelectionRange(p, p); }
@@ -475,10 +481,37 @@ function importStudents(file) {
 
 /* ---------- Users (coordinator) ---------- */
 function vUsers() {
-  return `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. Set a role to Trainer for visiting faculty, then assign them to a module. The first account (you) is the coordinator.</p>` +
-    (db.users.length ? `<div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Roll</th><th>Role</th></tr>` + db.users.map(u =>
-      `<tr><td>${person(u.full_name || u.email)}</td><td>${esc(u.email)}</td><td>${esc(u.roll)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
-      `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td></tr>`).join('') + `</table></div>` : empty('No users.')) + `</div>`;
+  const free = db.students.filter(s => !s.linked), byRoll = Object.fromEntries(db.students.map(s => [s.roll, s]));
+  const rows = db.users.map(u => {
+    let link = '<span class="mute">-</span>';
+    if (u.role === 'student') {
+      if (u.roll) {
+        const st = byRoll[u.roll];
+        link = `<span class="pill" style="background:#e6f8f0;color:#0b7a53">${esc(st ? st.name : 'Roll')} (${esc(u.roll)})</span> <button class="btn del" data-u="${u.id}" onclick="unlinkUser(this.dataset.u)">Unlink</button>`;
+      } else {
+        const sug = free.find(s => s.email && s.email.toLowerCase() === String(u.email || '').toLowerCase());
+        link = `<input id="lk_${u.id}" list="freeStudents" placeholder="Type roll or name" value="${sug ? esc(sug.roll + ' - ' + sug.name) : ''}" style="width:220px"> <button class="btn" data-u="${u.id}" onclick="linkUser(this.dataset.u)">Link</button>${sug ? ' <span class="mute" style="font-size:12px">email matches a record</span>' : ''}`;
+      }
+    }
+    return `<tr><td>${person(u.full_name || u.email)}</td><td>${esc(u.email)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
+      `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td><td>${link}</td></tr>`;
+  }).join('');
+  return `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +
+    (db.users.length ? `<datalist id="freeStudents">${free.map(s => `<option value="${esc(s.roll)} - ${esc(s.name)}"></option>`).join('')}</datalist><div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked student record</th></tr>${rows}</table></div>` : empty('No users.')) + `</div>`;
+}
+async function linkUser(id) {
+  const roll = document.getElementById('lk_' + id).value.split(' - ')[0].trim();
+  if (!db.students.some(s => s.roll === roll && !s.linked)) return alert('Pick a student from the list who is not linked yet.');
+  await q(sb.from('profiles').update({ roll }).eq('id', id));
+  try { await q(sb.from('students').update({ user_id:id }).eq('roll', roll)); }
+  catch (e) { await sb.from('profiles').update({ roll:null }).eq('id', id); throw e; }
+  await loadAll(); render(); alert('Linked. The student can now see their own records.');
+}
+async function unlinkUser(id) {
+  if (!confirm('Unlink this account from its student record? The student will no longer see their records.')) return;
+  await q(sb.from('profiles').update({ roll:null }).eq('id', id));
+  await q(sb.from('students').update({ user_id:null }).eq('user_id', id));
+  await loadAll(); render();
 }
 async function setRole(id, role) {
   if (role === 'coordinator' && !confirm('A coordinator can see and change all data. Continue?')) return render();
@@ -493,7 +526,7 @@ function vModules() {
     h += `<div class="card"><h2>New training module</h2><div class="row">
       <input id="m_name" placeholder="Module name (e.g. Aptitude)" value="Aptitude"><input id="m_trainer" placeholder="Trainer name">
       <select id="m_tid"><option value="">Trainer account (optional)</option>${trainers.map(u => `<option value="${u.id}">${esc(u.full_name || u.email)}</option>`).join('')}</select>
-      <input id="m_batch" placeholder="Batch (blank = all)"><select id="m_status">${MOD_STATUS.map(x => `<option ${x === 'Ongoing' ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <input id="m_batch" list="batches" placeholder="Batch (blank = all)">${batchList()}<select id="m_status">${MOD_STATUS.map(x => `<option ${x === 'Ongoing' ? 'selected' : ''}>${x}</option>`).join('')}</select>
       <button class="btn" onclick="addModule()">Create</button></div></div>`;
   }
   h += `<div class="card"><h2>Modules</h2>` + (db.modules.length ? `<div class="row">` + db.modules.map(m =>
@@ -523,7 +556,7 @@ async function delModule() {
 
 function vSessions(m) {
   let h = `<div class="card"><h2>Sessions and attendance</h2><div class="row">
-    <input id="ss_date" type="date" value="${new Date().toISOString().slice(0, 10)}"><input id="ss_topic" placeholder="Topic">
+    <input id="ss_date" type="date" value="${today()}"><input id="ss_topic" placeholder="Topic">
     <button class="btn" onclick="addSession()">Add session</button></div>`;
   if (!m.sessions.length) return h + empty('No sessions yet.') + `</div>`;
   h += `<div class="row">` + m.sessions.map(s => `<button class="chip ${s.id === ui.sessId ? 'on' : ''}" onclick="ui.sessId='${s.id}';render()">${esc(s.date)} ${esc(s.topic)}</button>`).join('') + `</div>`;
@@ -534,7 +567,7 @@ function vSessions(m) {
       <button class="btn alt" onclick="markAll(true)">All present</button><button class="btn alt" onclick="markAll(false)">All absent</button>
       <button class="btn del" onclick="delSession()">Delete session</button></div>`;
     h += e.length ? `<div class="scroll"><table><tr><th>Present</th><th>Roll</th><th>Name</th></tr>` +
-      e.map(x => `<tr class="${s.att[x.roll] ? 'pres' : ''}"><td><input type="checkbox" ${s.att[x.roll] ? 'checked' : ''} onchange="mark('${esc(x.roll)}',this.checked)"></td><td>${esc(x.roll)}</td><td>${person(x.name)}</td></tr>`).join('') + `</table></div>` : empty('No students in this batch.');
+      e.map(x => `<tr class="${s.att[x.roll] ? 'pres' : ''}"><td><input type="checkbox" ${s.att[x.roll] ? 'checked' : ''} data-r="${esc(x.roll)}" onchange="mark(this.dataset.r,this.checked)"></td><td>${esc(x.roll)}</td><td>${person(x.name)}</td></tr>`).join('') + `</table></div>` : empty('No students in this batch.');
   }
   return h + `</div>`;
 }
@@ -570,7 +603,7 @@ function vTests(m) {
   if (t) {
     h += `<div class="row"><b>${esc(t.name)}</b><span class="mute">max ${t.max}</span><button class="btn del" onclick="delTest()">Delete test</button></div>
     <div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Marks</th></tr>` +
-      enrolled(m).map(x => `<tr><td>${esc(x.roll)}</td><td>${person(x.name)}</td><td><input type="number" min="0" max="${t.max}" value="${t.scores[x.roll] ?? ''}" onchange="setScore('${esc(x.roll)}',this.value)"></td></tr>`).join('') + `</table></div>`;
+      enrolled(m).map(x => `<tr><td>${esc(x.roll)}</td><td>${person(x.name)}</td><td><input type="number" min="0" max="${t.max}" value="${t.scores[x.roll] ?? ''}" data-r="${esc(x.roll)}" onchange="setScore(this.dataset.r,this.value)"></td></tr>`).join('') + `</table></div>`;
   }
   return h + `</div>`;
 }
