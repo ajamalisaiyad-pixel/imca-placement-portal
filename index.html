@@ -224,7 +224,7 @@ async function boot() {
     return;
   }
   sb = supabase.createClient(CFG.url, CFG.key, { auth:{ flowType:'implicit', detectSessionInUrl:true } });
-  sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { ui.authView = 'newpass'; renderLogin(); } });
+  sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY' && !ui.busy) { ui.authView = 'newpass'; renderLogin(); } });
   const { data } = await sb.auth.getSession();
   if (/type=recovery/.test(location.hash) || ui.authView === 'newpass') { ui.authView = 'newpass'; return renderLogin(); }
   if (!data.session) return renderLogin();
@@ -254,9 +254,16 @@ function renderLogin() {
   const stu = ui.mode === 'student';
   let form;
   if (ui.authView === 'forgot') {
-    form = `<h2>Reset your password</h2><p class="sub">Enter your email and we will send you a link to choose a new password.</p>
+    form = `<h2>Reset your password</h2><p class="sub">Enter your email and we will send you a code to choose a new password.</p>
       <input id="f_email" type="email" placeholder="Email" onkeydown="if(event.key==='Enter')doForgot()">
-      <div class="row"><button class="btn" onclick="doForgot()">Send reset link</button><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back</button></div>`;
+      <div class="row"><button class="btn" onclick="doForgot()">Send code</button><button class="btn alt" onclick="ui.authView='login';renderLogin()">Back</button></div>`;
+  } else if (ui.authView === 'code') {
+    form = `<h2>Enter your code</h2><p class="sub">We sent a code to <b>${esc(ui.resetEmail)}</b>. Check your inbox and spam folder. It can take a minute or two.</p>
+      <input id="r_code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email">
+      <input id="r_pass" type="password" placeholder="New password (at least 6 characters)" autocomplete="new-password">
+      <input id="r_pass2" type="password" placeholder="Repeat new password" autocomplete="new-password" onkeydown="if(event.key==='Enter')doReset()">
+      <div class="row"><button class="btn" onclick="doReset()">Reset password</button><button class="btn alt" onclick="resendCode()">Send a new code</button></div>
+      <p><a class="lnk" onclick="ui.authView='login';renderLogin()">Back to sign in</a></p>`;
   } else if (ui.authView === 'newpass') {
     form = `<h2>Choose a new password</h2><p class="sub">Enter a password of at least 6 characters.</p>
       <input id="n_pass" type="password" placeholder="New password" autocomplete="new-password">
@@ -295,10 +302,30 @@ async function doSignup() {
 async function doForgot() {
   const email = val('f_email');
   if (!email) return alert('Enter your email.');
+  await sendCode(email);
+}
+async function sendCode(email) {
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo:location.origin + location.pathname });
   if (error) return alert(error.message);
-  alert('If this email has an account, a reset link has been sent. Check your inbox and spam folder.');
-  ui.authView = 'login'; renderLogin();
+  ui.resetEmail = email; ui.authView = 'code'; renderLogin();
+  alert('If this email has an account, a code has been sent. Check your inbox and spam folder.');
+}
+async function resendCode() { await sendCode(ui.resetEmail); }
+async function doReset() {
+  const code = val('r_code').replace(/\s/g, ''), p = document.getElementById('r_pass').value, p2 = document.getElementById('r_pass2').value;
+  if (!code) return alert('Enter the code from the email.');
+  if (p.length < 6) return alert('The password must be at least 6 characters.');
+  if (p !== p2) return alert('The two passwords do not match.');
+  ui.busy = true;
+  try {
+    const { data, error } = await sb.auth.verifyOtp({ email:ui.resetEmail, token:code, type:'recovery' });
+    if (error) return alert(error.message.toLowerCase().includes('expired') || error.message.toLowerCase().includes('invalid') ? 'That code is wrong or has expired. Check the newest email, or click Send a new code.' : error.message);
+    const up = await sb.auth.updateUser({ password:p });
+    if (up.error) return alert(up.error.message);
+    alert('Password updated. You are signed in.');
+    await enter(data.user || data.session.user);
+  } catch (e) { alert(e.message); }
+  finally { ui.busy = false; }
 }
 async function doNewPass() {
   const p = document.getElementById('n_pass').value, p2 = document.getElementById('n_pass2').value;
