@@ -131,9 +131,9 @@
 const STATUSES = ['Not registered','Eligible','In process','Placed','Opted out'];
 const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
-let db = { students:[], modules:[], users:[] };
+let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
+const ui = { itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -148,6 +148,7 @@ const ICONS = {
   clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
   key:'<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+  briefcase:'<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
 };
 const ico = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -232,7 +233,7 @@ async function loadAll() {
   const att = await fetchAll('attendance', ['session_id', 'roll']);
   const tests = await fetchAll('tests', ['id']);
   const sc = await fetchAll('scores', ['test_id', 'roll']);
-  db.students = stuRows.map(s => ({ roll:s.roll, name:s.name, batch:s.batch || '', email:s.email || '', phone:s.phone || '', cgpa:s.cgpa || '', backlogs:s.backlogs || '', status:s.status || 'Not registered', linked:!!s.user_id }));
+  db.students = stuRows.map(s => ({ roll:s.roll, name:s.name, batch:s.batch || '', email:s.email || '', phone:s.phone || '', cgpa:s.cgpa || '', backlogs:s.backlogs || '', status:s.status || 'Not registered', batchType:s.batch_type || 'Regular', linked:!!s.user_id }));
   const byMod = {};
   db.modules = mods.map(m => (byMod[m.id] = { id:m.id, name:m.name, trainer:m.trainer_name || '', trainerId:m.trainer_id || '', batch:m.batch || '', status:m.status, sessions:[], tests:[] }));
   const bySess = {};
@@ -241,6 +242,10 @@ async function loadAll() {
   const byTest = {};
   tests.forEach(t => { const m = byMod[t.module_id]; if (!m) return; const o = { id:t.id, name:t.name, max:Number(t.max_marks), date:t.test_date || '', scores:{} }; byTest[t.id] = o; m.tests.push(o); });
   sc.forEach(s => { if (byTest[s.test_id]) byTest[s.test_id].scores[s.roll] = Number(s.marks); });
+  const isT = me.role === 'trainer';
+  db.windows = isT ? [] : await fetchAll('ojt_windows', ['start_date', 'id']);
+  db.internships = isT ? [] : await fetchAll('internships', ['created_at', 'id']);
+  db.companies = isC() ? await fetchAll('companies', ['name']) : [];
   db.users = isC() ? await fetchAll('profiles', ['email']) : [];
 }
 
@@ -392,14 +397,15 @@ async function logout() { await sb.auth.signOut(); location.reload(); }
 
 /* ---------- Navigation ---------- */
 function views() {
-  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
+  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['internships','Internships','briefcase'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
   if (me.role === 'trainer') return [['modules','My modules','book'],['account','Account','key']];
-  return [['mine','My records','user'],['account','Account','key']];
+  return [['mine','My records','user'],['internships','Internship / OJT','briefcase'],['account','Account','key']];
 }
 const TITLES = {
   dashboard:['Dashboard', 'Placement status and the students who need attention'],
   students:['Students', 'Add, import and manage the student list'],
   modules:['Training modules', 'Sessions, attendance and test scores for each module'],
+  internships:['Internship and OJT', 'Application windows, offer letters, verification and the move to the OJT batch'],
   users:['Users', 'Control who can sign in and what they can do'],
   data:['Export', 'Download your data as an Excel workbook'],
   mine:['My records', 'Your attendance, scores and placement status'],
@@ -414,7 +420,7 @@ function render() {
   const t = TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
   document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><div><h1>${title[0]}</h1><p>${title[1]}</p></div>${ui.view === 'account' ? '' : `<button class="btn alt" onclick="refresh()">Refresh</button>`}</div>` +
-    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, account:vAccount })[ui.view]() + `</div>`;
+    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, internships:vInterns, account:vAccount })[ui.view]() + `</div>`;
 }
 
 /* ---------- Account ---------- */
@@ -441,7 +447,7 @@ function vMine() {
   if (!s) return `<div class="card"><h2>Waiting for the placement cell</h2><p>Your account is created, but it is not linked to your student record yet. The placement cell will check it and link it. Signed up as <b>${esc(me.email)}</b>${me.claimed_roll ? ' with roll number <b>' + esc(me.claimed_roll) + '</b>' : ''}. Once they have linked it, press the button below.</p><button class="btn" onclick="refresh()">Check again</button></div>`;
   let h = `<div class="grid">
     <div class="stat"><i class="ic c1">${ico('user')}</i><div><b style="font-size:19px">${esc(s.name)}</b><span>Roll ${esc(s.roll)}</span></div></div>
-    <div class="stat"><i class="ic c4">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batch || '-')}</b><span>Batch</span></div></div>
+    <div class="stat"><i class="ic c4">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batch || '-')}</b><span>Batch (${esc(s.batchType)})</span></div></div>
     <div class="stat"><i class="ic c3">${ico('book')}</i><div><b style="font-size:19px">${esc(s.cgpa || '-')}</b><span>CGPA</span></div></div>
     <div class="stat"><i class="ic c2">${ico('check')}</i><div><b style="font-size:19px">${esc(s.status)}</b><span>Placement status</span></div></div></div>`;
   if (!db.modules.length) return h + `<div class="card">${empty('No training modules for your batch yet.')}</div>`;
@@ -465,6 +471,10 @@ function vDash() {
     <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${by('Placed')}</b><span>Placed</span></div></div>
     <div class="stat"><i class="ic c3">${ico('clock', 24)}</i><div><b>${by('Eligible') + by('In process')}</b><span>Eligible or in process</span></div></div>
     <div class="stat"><i class="ic c4">${ico('book', 24)}</i><div><b>${db.modules.length}</b><span>Training modules</span></div></div></div>`;
+  const pend = db.internships.filter(i => ['Submitted', 'Under verification'].includes(i.status)).length;
+  h += `<div class="grid">
+    <div class="stat" style="cursor:pointer" onclick="ui.itab='apps';ui.ifilter='Pending';setView('internships')"><i class="ic c3">${ico('briefcase', 24)}</i><div><b>${pend}</b><span>Internship applications to review</span></div></div>
+    <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${db.students.filter(x => x.batchType === 'OJT').length}</b><span>Students in the OJT batch</span></div></div></div>`;
   h += `<div class="card"><h2>Placement status</h2>` + (n ? wrap(`<table><tr>${STATUSES.map(s => `<th>${s}</th>`).join('')}</tr><tr>${STATUSES.map(s => `<td><b style="font-size:20px">${by(s)}</b></td>`).join('')}</tr></table>`) : empty('No students yet. Add or import them under Students.')) + `</div>`;
   h += `<div class="card"><h2>Students at risk</h2><div class="row"><label>Attendance below</label><input type="number" min="0" max="100" value="${ui.threshold}" onchange="ui.threshold=+this.value;render()"> <span class="mute">%</span></div>`;
   let rows = '';
@@ -481,6 +491,152 @@ function vDash() {
   return h;
 }
 
+
+/* ---------- Internship and OJT ---------- */
+const ST_COL = { 'Approved':'background:#e6f8f0;color:#0b7a53', 'Under verification':'background:#e0f2fe;color:#0369a1', 'Submitted':'background:#eef2ff;color:#4f46e5', 'Rejected':'background:#fee2e2;color:#b91c1c', 'Cancelled':'background:#fee2e2;color:#b91c1c', 'Resubmit':'background:#fef3c7;color:#b45309', 'Verified':'background:#e6f8f0;color:#0b7a53', 'Watch':'background:#fef3c7;color:#b45309' };
+const spill = (st, label) => `<span class="pill" style="${ST_COL[st] || ''}">${esc(label || st)}</span>`;
+const LIVE = ['Submitted', 'Under verification', 'Approved'];
+const winState = w => { const t = today(); return w.start_date > t ? 'Upcoming' : w.end_date < t ? 'Closed' : 'Open'; };
+const winName = id => (db.windows.find(w => w.id === id) || {}).name || '-';
+const fmtD = d => d ? String(d).slice(0, 10) : '-';
+function vInterns() { return me.role === 'coordinator' ? vInternC() : vInternS(); }
+async function viewLetter(id) {
+  const i = db.internships.find(x => x.id === id);
+  if (!i || !i.offer_path) return alert('No offer letter was uploaded.');
+  const w = window.open('', '_blank');
+  const { data, error } = await sb.storage.from('offer-letters').createSignedUrl(i.offer_path, 300);
+  if (error) { if (w) w.close(); return alert('Could not open the file: ' + error.message); }
+  if (w) w.location = data.signedUrl; else alert('Your browser blocked the new tab. Allow pop-ups for this site and try again.');
+}
+const letterBtn = i => i.offer_path ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-i="${esc(i.id)}" onclick="viewLetter(this.dataset.i)">View letter</button>` : '<span class="mute">None</span>';
+
+/* student */
+function vInternS() {
+  const s = db.students[0];
+  if (!s) return `<div class="card"><h2>Waiting for the placement cell</h2><p>Your account is not linked to your student record yet. Once the placement cell links it, you can apply here.</p><button class="btn" onclick="refresh()">Check again</button></div>`;
+  const mine = db.internships.filter(i => i.roll === s.roll);
+  const live = mine.find(i => LIVE.includes(i.status));
+  const open = db.windows.filter(w => winState(w) === 'Open'), next = db.windows.filter(w => winState(w) === 'Upcoming').sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+  let h = `<div class="grid">
+    <div class="stat"><i class="ic c1">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batchType)}</b><span>Your batch type</span></div></div>
+    <div class="stat"><i class="ic c2">${ico('briefcase')}</i><div><b style="font-size:19px">${live ? esc(live.status) : 'No application'}</b><span>Internship application</span></div></div></div>`;
+  if (s.batchType === 'OJT') {
+    const ap = mine.find(i => i.status === 'Approved');
+    h += `<div class="card"><h2>You are in the OJT batch</h2><p>Your internship${ap ? ' at <b>' + esc(ap.company) + '</b>' : ''} was approved by the IIPC cell. Attend the weekend OJT sessions and follow the attendance arrangements the cell communicates. A move back to the Regular batch is not permitted.</p></div>`;
+  } else {
+    h += `<div class="card"><h2>Application windows</h2>` + (db.windows.length ? wrap(`<table><tr><th>Window</th><th>From</th><th>To</th><th>Status</th><th>Note</th></tr>${db.windows.map(w => `<tr><td>${esc(w.name)}</td><td>${fmtD(w.start_date)}</td><td>${fmtD(w.end_date)}</td><td>${spill(winState(w) === 'Open' ? 'Approved' : winState(w) === 'Upcoming' ? 'Submitted' : 'Cancelled', winState(w))}</td><td>${esc(w.note || '')}</td></tr>`).join('')}</table>`) : empty('The IIPC cell has not announced a window yet.')) +
+      `<p class="mute" style="margin-bottom:0">Received an offer after a window closed? Keep your documents ready and apply in the next window. Until the IIPC cell approves, you stay in your current batch.</p></div>`;
+    if (live) {
+      h += `<div class="card"><h2>Your application is ${esc(live.status.toLowerCase())}</h2><p class="mute" style="margin:0">You can have one live application at a time. See the status below.</p></div>`;
+    } else if (open.length) {
+      h += `<div class="card"><h2>Apply for OJT</h2><div class="row">
+        ${open.length > 1 ? `<select id="i_win">${open.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('')}</select>` : `<input id="i_wl" value="${esc(open[0].name)}" disabled><input id="i_win" type="hidden" value="${esc(open[0].id)}">`}
+        <input id="i_company" placeholder="Company name"><input id="i_role" placeholder="Role / position"><input id="i_start" type="date" title="Start date"><input id="i_stipend" placeholder="Stipend (optional)"></div>
+        <div class="row"><label>Offer letter (PDF, JPG or PNG, up to 5 MB)</label><input id="i_file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"></div>
+        <div class="row"><label style="display:flex;gap:8px;align-items:flex-start"><input id="i_ok" type="checkbox" style="width:auto;margin-top:3px"> I confirm the company and offer letter are genuine. False or manipulated documents can cancel my OJT approval and lead to action under university rules.</label></div>
+        <button class="btn" id="i_btn" onclick="submitIntern()">Submit application</button></div>`;
+    } else {
+      h += `<div class="card"><h2>Applications are closed right now</h2><p style="margin:0">${next ? 'The next window opens on <b>' + fmtD(next.start_date) + '</b> (' + esc(next.name) + ').' : 'The IIPC cell will announce the next window.'}</p></div>`;
+    }
+  }
+  h += `<div class="card"><h2>My applications</h2>` + (mine.length ? wrap(`<table><tr><th>Company</th><th>Role</th><th>Window</th><th>Submitted</th><th>Status</th><th>Remarks from IIPC</th><th>Letter</th><th></th></tr>${mine.slice().reverse().map(i => `<tr><td>${esc(i.company)}</td><td>${esc(i.role || '')}</td><td>${esc(winName(i.window_id))}</td><td>${fmtD(i.created_at)}</td><td>${spill(i.status)}</td><td>${esc(i.remarks || '')}</td><td>${letterBtn(i)}</td><td>${i.status === 'Submitted' ? `<button class="btn del" data-i="${esc(i.id)}" onclick="withdrawIntern(this.dataset.i)">Withdraw</button>` : ''}</td></tr>`).join('')}</table>`) : empty('You have not applied yet.')) + `</div>`;
+  return h;
+}
+async function submitIntern() {
+  if (ui.applying) return;
+  const g = id => (document.getElementById(id) || {}).value || '';
+  const company = g('i_company').trim(), win = g('i_win'), f = (document.getElementById('i_file') || {}).files && document.getElementById('i_file').files[0];
+  if (!win) return alert('No application window is open.');
+  if (!company) return alert('Enter the company name.');
+  if (!f) return alert('Choose your offer letter file.');
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(f.type)) return alert('The offer letter must be a PDF, JPG or PNG file.');
+  if (f.size > 5 * 1024 * 1024) return alert('The file is larger than 5 MB. Please upload a smaller file.');
+  if (!document.getElementById('i_ok').checked) return alert('Please tick the confirmation that your documents are genuine.');
+  ui.applying = true; const btn = document.getElementById('i_btn'); if (btn) btn.disabled = true;
+  const path = me.id + '/' + Date.now() + '-' + f.name.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60);
+  try {
+    const up = await sb.storage.from('offer-letters').upload(path, f, { contentType:f.type });
+    if (up.error) throw up.error;
+    const ins = await sb.from('internships').insert({ roll:db.students[0].roll, window_id:win, company, role:g('i_role').trim() || null, start_date:g('i_start') || null, stipend:g('i_stipend').trim() || null, offer_path:path, offer_name:f.name });
+    if (ins.error) { await sb.storage.from('offer-letters').remove([path]); throw ins.error; }
+    await loadAll(); render(); toast('Application submitted. The IIPC cell will verify it.');
+  } catch (e) { alert(/row-level security|violates/i.test(e.message || '') ? 'Could not submit. The window may have closed, or you already have a live application.' : e.message); if (btn) btn.disabled = false; }
+  finally { ui.applying = false; }
+}
+async function withdrawIntern(id) {
+  if (!confirm('Withdraw this application?')) return;
+  const i = db.internships.find(x => x.id === id);
+  await q(sb.from('internships').delete().eq('id', id));
+  if (i && i.offer_path) await sb.storage.from('offer-letters').remove([i.offer_path]);
+  await loadAll(); render(); toast('Application withdrawn');
+}
+
+/* coordinator */
+function vInternC() {
+  const tabs = [['apps', 'Applications'], ['windows', 'Windows'], ['companies', 'Companies']];
+  let h = `<div class="row" style="margin-bottom:16px">${tabs.map(([k, l]) => `<button class="chip ${ui.itab === k ? 'on' : ''}" onclick="ui.itab='${k}';render()">${l}</button>`).join('')}</div>`;
+  return h + (ui.itab === 'windows' ? vWindows() : ui.itab === 'companies' ? vCompanies() : vApps());
+}
+function vApps() {
+  const F = { Pending:['Submitted', 'Under verification'], Approved:['Approved'], Rejected:['Rejected'], Resubmit:['Resubmit'], Cancelled:['Cancelled'], All:null };
+  const cnt = k => F[k] ? db.internships.filter(i => F[k].includes(i.status)).length : db.internships.length;
+  const list = db.internships.filter(i => !F[ui.ifilter] || F[ui.ifilter].includes(i.status)).slice().reverse();
+  let h = `<div class="card"><div class="row">${Object.keys(F).map(k => `<button class="chip ${ui.ifilter === k ? 'on' : ''}" onclick="ui.ifilter='${k}';render()">${k} (${cnt(k)})</button>`).join('')}</div>`;
+  h += list.length ? `<div class="scroll"><table><tr><th>Student</th><th>Company</th><th>Role / start / stipend</th><th>Window</th><th>Status</th><th>Letter</th><th>Decision</th></tr>${list.map(i => {
+    const st = db.students.find(x => x.roll === i.roll) || { name:i.roll, batchType:'' }, co = db.companies.find(c => c.name.trim().toLowerCase() === i.company.trim().toLowerCase());
+    const b = (label, to, cls) => `<button class="btn ${cls || 'alt'}" style="padding:5px 10px;font-size:12.5px" data-i="${esc(i.id)}" data-to="${to}" onclick="decide(this.dataset.i,this.dataset.to)">${label}</button>`;
+    const acts = i.status === 'Submitted' ? b('Start verification', 'Under verification') + b('Approve', 'Approved', '') + b('Resubmit', 'Resubmit') + b('Reject', 'Rejected', 'del')
+      : i.status === 'Under verification' ? b('Approve', 'Approved', '') + b('Resubmit', 'Resubmit') + b('Reject', 'Rejected', 'del')
+      : i.status === 'Approved' ? b('Cancel approval', 'Cancelled', 'del') : '<span class="mute">' + esc(i.decided_by ? 'by ' + i.decided_by : '') + '</span>';
+    return `<tr><td>${person(st.name, i.roll + ' · ' + st.batchType)}</td><td>${esc(i.company)}${co ? '<br>' + spill(co.status) : ''}</td>
+      <td>${esc(i.role || '-')}<br><span class="mute" style="font-size:12px">${fmtD(i.start_date)} · ${esc(i.stipend || 'no stipend given')}</span></td><td>${esc(winName(i.window_id))}<br><span class="mute" style="font-size:12px">${fmtD(i.created_at)}</span></td>
+      <td>${spill(i.status)}${i.remarks ? '<br><span class="mute" style="font-size:12px">' + esc(i.remarks) + '</span>' : ''}</td><td>${letterBtn(i)}</td>
+      <td><div style="display:grid;gap:6px;min-width:190px"><input id="rm_${esc(i.id)}" placeholder="Remark (needed to reject, resubmit or cancel)" value="${esc(i.remarks || '')}"><div class="row" style="margin:0">${acts}</div></div></td></tr>`;
+  }).join('')}</table></div>` : empty('No applications here.');
+  return h + `</div>`;
+}
+async function decide(id, to) {
+  const i = db.internships.find(x => x.id === id), el = document.getElementById('rm_' + id), remarks = el ? el.value.trim() : '';
+  if (!i) return;
+  if (['Rejected', 'Resubmit', 'Cancelled'].includes(to) && !remarks) return alert('Please type a remark first, so the student knows why.');
+  const st = db.students.find(x => x.roll === i.roll);
+  if (to === 'Approved' && !confirm('Approve ' + i.company + ' for ' + (st ? st.name : i.roll) + '?\n\nThe student will move to the OJT batch. This cannot be undone: the policy does not allow moving back to the Regular batch.')) return;
+  if (to === 'Cancelled' && !confirm('Cancel this approval? The student stays in the OJT batch (the policy does not allow moving back).')) return;
+  await q(sb.from('internships').update({ status:to, remarks:remarks || null }).eq('id', id));
+  await loadAll(); render(); toast('Marked ' + to + (to === 'Approved' ? '. Student moved to OJT.' : ''));
+}
+function vWindows() {
+  return `<div class="card"><h2>New application window</h2><p class="mute" style="margin-top:0">Example from the policy: 20 Dec to 2 Jan, then the first week of February.</p><div class="row">
+    <input id="w_name" placeholder="Name (e.g. Window 1)"><input id="w_start" type="date" title="Opens"><input id="w_end" type="date" title="Closes"><input id="w_note" placeholder="Note for students (optional)">
+    <button class="btn" onclick="addWindow()">Add window</button></div></div>
+  <div class="card"><h2>Windows</h2>` + (db.windows.length ? wrap(`<table><tr><th>Name</th><th>Opens</th><th>Closes</th><th>Status</th><th>Applications</th><th></th></tr>${db.windows.map(w => `<tr><td>${esc(w.name)}<br><span class="mute" style="font-size:12px">${esc(w.note || '')}</span></td><td>${fmtD(w.start_date)}</td><td>${fmtD(w.end_date)}</td><td>${winState(w)}</td><td>${db.internships.filter(i => i.window_id === w.id).length}</td><td><button class="btn del" data-i="${esc(w.id)}" onclick="delWindow(this.dataset.i)">Delete</button></td></tr>`).join('')}</table>`) : empty('No windows yet.')) + `</div>`;
+}
+async function addWindow() {
+  const g = id => document.getElementById(id).value.trim();
+  if (!g('w_name') || !g('w_start') || !g('w_end')) return alert('Enter a name, the opening date and the closing date.');
+  if (g('w_end') < g('w_start')) return alert('The closing date must not be before the opening date.');
+  await q(sb.from('ojt_windows').insert({ name:g('w_name'), start_date:g('w_start'), end_date:g('w_end'), note:g('w_note') || null }));
+  await loadAll(); render(); toast('Window added');
+}
+async function delWindow(id) {
+  const n = db.internships.filter(i => i.window_id === id).length;
+  if (!confirm('Delete this window?' + (n ? '\n' + n + ' application(s) will stay but lose their window name.' : ''))) return;
+  await q(sb.from('ojt_windows').delete().eq('id', id)); await loadAll(); render();
+}
+function vCompanies() {
+  return `<div class="card"><h2>Add company</h2><p class="mute" style="margin-top:0">Approved companies are added here automatically as Verified. Mark a company Watch or Rejected so the next reviewer sees it.</p><div class="row">
+    <input id="c_name" placeholder="Company name"><select id="c_status"><option>Verified</option><option>Watch</option><option>Rejected</option></select><input id="c_note" placeholder="Note (optional)"><button class="btn" onclick="addCompany()">Add</button></div></div>
+  <div class="card"><h2>Companies (${db.companies.length})</h2>` + (db.companies.length ? wrap(`<table><tr><th>Company</th><th>Status</th><th>Note</th><th></th></tr>${db.companies.map(c => `<tr><td>${esc(c.name)}</td><td><select data-i="${esc(c.id)}" onchange="setCompany(this.dataset.i,this.value)">${['Verified', 'Watch', 'Rejected'].map(x => `<option ${x === c.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td><td>${esc(c.note || '')}</td><td><button class="btn del" data-i="${esc(c.id)}" onclick="delCompany(this.dataset.i)">Delete</button></td></tr>`).join('')}</table>`) : empty('No companies yet.')) + `</div>`;
+}
+async function addCompany() {
+  const name = document.getElementById('c_name').value.trim(); if (!name) return alert('Enter the company name.');
+  if (db.companies.some(c => c.name.trim().toLowerCase() === name.toLowerCase())) return alert('This company is already in the list.');
+  await q(sb.from('companies').insert({ name, status:document.getElementById('c_status').value, note:document.getElementById('c_note').value.trim() || null }));
+  await loadAll(); render(); toast('Company added');
+}
+async function setCompany(id, v) { await q(sb.from('companies').update({ status:v }).eq('id', id)); await loadAll(); render(); }
+async function delCompany(id) { if (!confirm('Delete this company from the list?')) return; await q(sb.from('companies').delete().eq('id', id)); await loadAll(); render(); }
+
 /* ---------- Coordinator: students ---------- */
 function vStudents() {
   const qq = ui.q.toLowerCase();
@@ -495,7 +651,7 @@ function vStudents() {
   <div class="card"><h2>Students (${list.length})</h2>
   <div class="row"><input placeholder="Search roll, name or batch" value="${esc(ui.q)}" oninput="ui.q=this.value;renderKeep(this)"></div>`;
   h += list.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Batch</th><th>Email</th><th>Phone</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th></th></tr>` +
-    list.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(s.batch)}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
+    list.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name)}</td><td>${esc(s.batch)}${s.batchType === 'OJT' ? ' <span class="pill">OJT</span>' : ''}</td><td>${esc(s.email)}</td><td>${esc(s.phone)}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
       <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">No email</span>')}</td>
       <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
       <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>` : empty('No students found.');
@@ -724,7 +880,8 @@ function vData() {
 }
 function exportXlsx() {
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(db.students.map(s => ({ Roll:s.roll, Name:s.name, Batch:s.batch, Email:s.email, Phone:s.phone, CGPA:s.cgpa, Backlogs:s.backlogs, Status:s.status }))), 'Students');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(db.students.map(s => ({ Roll:s.roll, Name:s.name, Batch:s.batch, Email:s.email, Phone:s.phone, CGPA:s.cgpa, Backlogs:s.backlogs, Status:s.status, Track:s.batchType }))), 'Students');
+  if (db.internships.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(db.internships.map(i => ({ Roll:i.roll, Name:(db.students.find(x => x.roll === i.roll) || {}).name || '', Company:i.company, Role:i.role || '', Start:i.start_date || '', Stipend:i.stipend || '', Status:i.status, Remarks:i.remarks || '', 'Decided by':i.decided_by || '', Submitted:String(i.created_at).slice(0, 10) }))), 'Internships');
   db.modules.forEach((m, i) => {
     const rows = enrolled(m).map(s => {
       const o = { Roll:s.roll, Name:s.name };

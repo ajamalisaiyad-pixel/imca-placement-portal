@@ -48,3 +48,9 @@ If the coordinator forgets their own password: Supabase dashboard, Authenticatio
 
 ## Student self sign-up
 Students open the main link and press **Create your account** (name, roll number, email, password). Their roll number is saved only as a hint (`profiles.claimed_roll`). They see "Waiting for the placement cell" until the coordinator links them on the **Users** page (the claimed roll is suggested there). Run `supabase/patch-3-student-signup.sql` once on an existing database.
+
+## Internship and OJT module (policy: Internship / OJT Batch Transition)
+- **Coordinator** (Internships page): creates application windows, reviews applications (Start verification, Approve, Resubmit, Reject, Cancel approval, with a remark), views offer letters, keeps a company list (Verified / Watch / Rejected).
+- **Student** (Internship / OJT page): sees windows, applies only while a window is open and only from the Regular batch, uploads the offer letter (PDF/JPG/PNG, 5 MB, private storage), sees status and remarks, can withdraw while still "Submitted".
+- **Approval** moves the student to the OJT batch and logs it. Moving back from OJT to Regular is blocked in the database, even for the coordinator.
+- Run `supabase/run-this-once.sql` (or `patch-4-internships.sql`) once in the Supabase SQL Editor. It also creates the private `offer-letters` storage bucket.
