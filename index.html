@@ -170,7 +170,7 @@ const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
+const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75, adiv:'All', aq:'', amod:null };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -206,8 +206,9 @@ const isC = () => me && me.role === 'coordinator';
 const mod = () => db.modules.find(m => m.id === ui.modId);
 const enrolled = m => db.students.filter(s => !m.batch || s.batch === m.batch);
 function attPct(m, roll) {
-  if (!m.sessions.length) return null;
-  return Math.round(100 * m.sessions.filter(s => s.att[roll]).length / m.sessions.length);
+  const ms = m.sessions.filter(s => Object.keys(s.att).length > 0);
+  if (!ms.length) return null;
+  return Math.round(100 * ms.filter(s => s.att[roll]).length / ms.length);
 }
 function avgScore(m, roll) {
   const v = m.tests.filter(t => t.scores[roll] !== undefined).map(t => 100 * t.scores[roll] / t.max);
@@ -275,7 +276,7 @@ async function loadAll() {
   const byMod = {};
   db.modules = mods.map(m => (byMod[m.id] = { id:m.id, name:m.name, trainer:m.trainer_name || '', trainerId:m.trainer_id || '', facultyType:m.faculty_type || 'Internal', batch:m.batch || '', status:m.status, sessions:[], tests:[] }));
   const bySess = {};
-  sess.forEach(s => { const m = byMod[s.module_id]; if (!m) return; const o = { id:s.id, date:s.session_date, topic:s.topic || '', inTime:s.in_time || '', outTime:s.out_time || '', location:s.location || '', att:{} }; bySess[s.id] = o; m.sessions.push(o); });
+  sess.forEach(s => { const m = byMod[s.module_id]; if (!m) return; const o = { id:s.id, date:s.session_date, topic:s.topic || '', inTime:s.in_time || '', outTime:s.out_time || '', location:s.location || '', sheetPath:s.sheet_path || '', sheetName:s.sheet_name || '', att:{} }; bySess[s.id] = o; m.sessions.push(o); });
   att.forEach(a => { if (bySess[a.session_id]) bySess[a.session_id].att[a.roll] = a.present; });
   const byTest = {};
   tests.forEach(t => { const m = byMod[t.module_id]; if (!m) return; const o = { id:t.id, name:t.name, max:Number(t.max_marks), date:t.test_date || '', scores:{} }; byTest[t.id] = o; m.tests.push(o); });
@@ -435,13 +436,14 @@ async function logout() { await sb.auth.signOut(); location.reload(); }
 
 /* ---------- Navigation ---------- */
 function views() {
-  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['reports','Faculty reports','clipboard'],['internships','Internships','briefcase'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
-  if (me.role === 'trainer') return [['modules','My modules','book'],['reports','Faculty reports','clipboard'],['account','Account','key']];
+  if (me.role === 'coordinator') return [['dashboard','Dashboard','grid'],['students','Students','users'],['modules','Training modules','book'],['attendance','Attendance','check'],['reports','Faculty reports','clipboard'],['internships','Internships','briefcase'],['users','Users','shield'],['data','Export','download'],['account','Account','key']];
+  if (me.role === 'trainer') return [['modules','My modules','book'],['attendance','Attendance','check'],['reports','Faculty reports','clipboard'],['account','Account','key']];
   return [['mine','My records','user'],['internships','Internship / OJT','briefcase'],['account','Account','key']];
 }
 const TITLES = {
   dashboard:['Dashboard', 'Placement status and the students who need attention'],
   students:['Students', 'Add, import and manage the student list'],
+  attendance:['Attendance', 'Attendance percentage by module and division, and students below the minimum'],
   modules:['Training modules', 'Sessions, attendance and test scores for each module'],
   internships:['Internship and OJT', 'Application windows, offer letters, verification and the move to the OJT batch'],
   reports:['Faculty reports', 'Internal and external faculty session reports with attendance, ready to print'],
@@ -459,7 +461,7 @@ function render() {
   const t = TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
   document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><div><h1>${title[0]}</h1><p>${title[1]}</p></div>${ui.view === 'account' ? '' : `<button class="btn alt" onclick="refresh()">Refresh</button>`}</div>` +
-    ({ dashboard:vDash, students:vStudents, modules:vModules, users:vUsers, data:vData, mine:vMine, internships:vInterns, reports:vReports, account:vAccount })[ui.view]() + `</div>`;
+    ({ dashboard:vDash, students:vStudents, modules:vModules, attendance:vAttendance, users:vUsers, data:vData, mine:vMine, internships:vInterns, reports:vReports, account:vAccount })[ui.view]() + `</div>`;
   mobileTables();
 }
 /* On phones, wide tables become one card per row (labels come from the header row). */
@@ -505,7 +507,7 @@ function vMine() {
     const a = attPct(m, s.roll), sc = avgScore(m, s.roll);
     h += `<div class="card"><h2>${esc(m.name)} <span class="pill">${esc(m.status)}</span></h2>
       <p class="mute">Trainer: ${esc(m.trainer || '-')} &middot; Average score: <b>${sc === null ? '-' : sc + '%'}</b></p><div style="max-width:340px;margin-bottom:14px"><span class="mute" style="font-size:12.5px">Attendance</span>${pbar(a)}</div>`;
-    if (m.sessions.length) h += `<div class="scroll"><table><tr><th>Date</th><th>Topic</th><th>Attendance</th></tr>${m.sessions.map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.topic)}</td><td class="${x.att[s.roll] ? 'good' : 'bad'}">${x.att[s.roll] ? 'Present' : 'Absent'}</td></tr>`).join('')}</table></div>`;
+    if (m.sessions.length) h += `<div class="scroll"><table><tr><th>Date</th><th>Topic</th><th>Attendance</th></tr>${m.sessions.map(x => { const mk = Object.keys(x.att).length > 0; return `<tr><td>${esc(x.date)}</td><td>${esc(x.topic)}</td><td class="${!mk ? 'mute' : x.att[s.roll] ? 'good' : 'bad'}">${!mk ? (x.date > today() ? 'Upcoming' : 'Not marked yet') : x.att[s.roll] ? 'Present' : 'Absent'}</td></tr>`; }).join('')}</table></div>`;
     if (m.tests.length) h += `<div class="scroll"><table><tr><th>Test</th><th>Date</th><th>Marks</th></tr>${m.tests.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.date)}</td><td>${t.scores[s.roll] === undefined ? '-' : t.scores[s.roll] + ' / ' + t.max}</td></tr>`).join('')}</table></div>`;
     h += `</div>`;
   });
@@ -526,6 +528,7 @@ function vDash() {
   h += `<div class="grid">
     <div class="stat" style="cursor:pointer" onclick="ui.itab='apps';ui.ifilter='Pending';setView('internships')"><i class="ic c3">${ico('briefcase', 24)}</i><div><b>${pend}</b><span>Internship applications to review</span></div></div>
     <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${ds.filter(x => x.batchType === 'OJT').length}</b><span>Students in the OJT batch</span></div></div></div>`;
+  h += vToday();
   h += `<div class="card"><h2>Placement status</h2>` + (n ? wrap(`<table><tr>${STATUSES.map(s => `<th>${s}</th>`).join('')}</tr><tr>${STATUSES.map(s => `<td><b style="font-size:20px">${by(s)}</b></td>`).join('')}</tr></table>`) : empty('No students yet. Add or import them under Students.')) + `</div>`;
   if (divList().length > 1) h += `<div class="card"><h2>Division-wise summary</h2>` + wrap(`<table><tr><th>Division</th><th>Students</th>${STATUSES.map(s => `<th>${s}</th>`).join('')}<th>OJT</th></tr>${divList().map(d => { const g = db.students.filter(x => x.batch === d); return `<tr><td><b>${esc(d)}</b></td><td>${g.length}</td>${STATUSES.map(s => `<td>${g.filter(x => x.status === s).length}</td>`).join('')}<td>${g.filter(x => x.batchType === 'OJT').length}</td></tr>`; }).join('')}</table>`) + `</div>`;
   h += `<div class="card"><h2>Students at risk</h2><div class="row"><label>Attendance below</label><input type="number" min="0" max="100" value="${ui.threshold}" onchange="ui.threshold=+this.value;render()"> <span class="mute">%</span></div>`;
@@ -999,6 +1002,8 @@ async function setRole(id, role) {
 function vModules() {
   let h = '';
   if (isC()) {
+    h += `<div class="card"><h2>Upload attendance sheet</h2><div class="row"><button class="btn" onclick="document.getElementById('att_file').click()">Upload attendance sheet (Excel)</button><input id="att_file" type="file" accept=".xls,.xlsx" style="display:none" onchange="importAttendance(this.files[0]);this.value=''">
+      <span class="mute" style="font-size:13.5px">One sheet with Roll No., Name, Division and a column per session (1 = present, blank = absent). It creates the modules, sessions and attendance. Safe to upload again, for example with each new day added.</span></div></div>`;
     const trainers = db.users.filter(u => u.role === 'trainer');
     h += `<div class="card"><h2>New training module</h2><div class="row">
       <input id="m_name" placeholder="Module name (e.g. Aptitude)" value="Aptitude"><input id="m_trainer" placeholder="Faculty name"><select id="m_ftype"><option>Internal</option><option>External</option></select>
@@ -1047,26 +1052,229 @@ async function delModule() {
   await q(sb.from('modules').delete().eq('id', ui.modId)); ui.modId = null; await loadAll(); render();
 }
 
+/* ---------- Attendance sheet import ---------- */
+const EXTERNAL_FACULTY = /kathan/i;   // faculty known to be external; everyone else defaults to Internal (editable on the module)
+const pad2 = n => String(n).padStart(2, '0');
+function xlDate(v) {
+  if (v instanceof Date && !isNaN(v)) return v.getFullYear() + '-' + pad2(v.getMonth() + 1) + '-' + pad2(v.getDate());
+  if (typeof v === 'number' && v > 20000 && v < 80000) { const d = XLSX.SSF.parse_date_code(v); return d.y + '-' + pad2(d.m) + '-' + pad2(d.d); }
+  if (typeof v === 'string') {
+    const t = v.trim(); let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return m[1] + '-' + pad2(m[2]) + '-' + pad2(m[3]);
+    m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+    if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad2(m[2]) + '-' + pad2(m[1]);
+  }
+  return '';
+}
+function parseAttendance(rows) {
+  let hr = -1, cRoll = -1;
+  for (let i = 0; i < Math.min(rows.length, 25) && hr < 0; i++) { const j = rows[i].findIndex(v => /^roll/i.test(String(v).trim())); if (j >= 0) { hr = i; cRoll = j; } }
+  if (hr < 0) return { error:'Could not find a "Roll No." column. The sheet needs a header row with Roll No., Student Name, Division and one column per session.' };
+  const hdr = rows[hr].map(v => String(v).replace(/\s+/g, ' ').trim());
+  const idx = re => hdr.findIndex((h, i) => i !== cRoll && re.test(h));
+  const cName = idx(/name/i), cDiv = idx(/^div/i), cEn = idx(/enrol|prn/i);
+  if (cName < 0) return { error:'Could not find a "Student Name" column.' };
+  const lastId = Math.max(cRoll, cName, cDiv, cEn);
+  const dates = (rows[hr + 1] || []).map(xlDate);
+  const mods = []; let cur = null;
+  for (let j = lastId + 1; j < hdr.length; j++) {
+    if (hdr[j]) {
+      const m = hdr[j].match(/^(.*?)\s*\((.*)\)\s*$/);
+      cur = { name:(m ? m[1] : hdr[j]).trim(), faculty:m ? m[2].trim() : '', cols:[] }; mods.push(cur);
+    }
+    if (cur && dates[j]) cur.cols.push({ j, date:dates[j] });
+  }
+  const used = mods.filter(m => m.cols.length);
+  if (!used.length) return { error:'Could not find session dates. Put one date under each session column, in the row below the header.' };
+  const cell = (r, i) => i >= 0 ? String(r[i] ?? '').trim() : '';
+  const students = [], seen = new Set(); let skipped = 0;
+  rows.slice(hr + 2).forEach(r => {
+    const roll = nr(cell(r, cRoll));
+    if (!roll || !/^[A-Z0-9][A-Z0-9\-\/]*$/.test(roll) || /^(TOTAL|GRAND)/.test(roll)) { if (r.some(v => String(v).trim())) skipped++; return; }
+    if (seen.has(roll)) return; seen.add(roll);
+    let en = cEn >= 0 ? r[cEn] : ''; en = typeof en === 'number' ? String(Math.round(en)) : String(en ?? '').trim();
+    students.push({ roll, name:cell(r, cName).replace(/\s+/g, ' '), div:cell(r, cDiv), enrol:en, row:r });
+  });
+  const isP = v => v === 1 || v === true || /^(1|p|y|yes|present)$/i.test(String(v).trim());
+  used.forEach(m => m.cols.forEach(c => { c.present = new Set(students.filter(s => isP(s.row[c.j])).map(s => s.roll)); }));
+  return { students, mods:used, skipped };
+}
+function importAttendance(file) {
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = async e => {
+    let P;
+    try { const wb = XLSX.read(e.target.result, { type:'array' }); P = parseAttendance(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:'' })); }
+    catch (x) { return alert('Could not read this file: ' + x.message); }
+    if (P.error) return alert(P.error);
+    const byRoll = Object.fromEntries(db.students.map(s => [nr(s.roll), s]));
+    const newS = P.students.filter(s => !byRoll[s.roll]);
+    const upd = P.students.filter(s => byRoll[s.roll]).map(s => { const o = byRoll[s.roll], ch = {}; 
+      if (s.name && s.name.toLowerCase() !== o.name.replace(/\s+/g, ' ').toLowerCase()) ch.name = s.name;
+      if (s.div && s.div !== o.batch) ch.batch = s.div;
+      if (s.enrol && !o.enrolment) ch.enrolment = s.enrol;
+      return Object.keys(ch).length ? { roll:o.roll, ch } : null; }).filter(Boolean);
+    const plan = P.mods.map(m => {
+      const n = m.name.toLowerCase(), ex = db.modules.find(x => { const y = x.name.toLowerCase(); return y === n || y.includes(n) || n.includes(y); });
+      const cols = m.cols.map(c => ({ ...c, s:ex ? ex.sessions.find(z => z.date === c.date) : null, marks:c.present.size > 0 }));
+      return { m, ex, cols };
+    });
+    let msg = 'Attendance sheet: ' + P.students.length + ' students, ' + plan.reduce((a, p) => a + p.cols.length, 0) + ' session columns.\n\n';
+    msg += newS.length + ' students not in the portal yet will be added.\n' + upd.length + ' existing students will be updated (name, division or enrolment).\n\n';
+    plan.forEach(p => {
+      const nNew = p.cols.filter(c => !c.s).length, nMark = p.cols.filter(c => c.marks).length;
+      msg += (p.ex ? 'Module "' + p.ex.name + '" (existing)' : 'NEW module "' + p.m.name + '"' + (p.m.faculty ? ' - ' + p.m.faculty + (EXTERNAL_FACULTY.test(p.m.faculty) ? ' (External)' : ' (Internal)') : '')) + ': ' + p.cols.length + ' sessions (' + nNew + ' new), attendance for ' + nMark + ' of them.\n';
+    });
+    msg += '\nA blank cell means absent. Existing marks are never turned into absent. Continue?';
+    if (!confirm(msg)) return;
+    try {
+      toast('Importing attendance, please wait...');
+      for (let i = 0; i < newS.length; i += 200) {
+        const rows = newS.slice(i, i + 200).map(s => ({ roll:s.roll, name:s.name, batch:s.div, enrolment:s.enrol }));
+        let res = await sb.from('students').insert(rows);
+        if (res.error && /enrolment/i.test(res.error.message)) res = await sb.from('students').insert(rows.map(({ enrolment, ...o }) => o));
+        if (res.error) throw res.error;
+      }
+      for (let i = 0; i < upd.length; i += 8) await Promise.all(upd.slice(i, i + 8).map(async u => {
+        let { error } = await sb.from('students').update(u.ch).eq('roll', u.roll);
+        if (error && /enrolment/i.test(error.message)) { const { enrolment, ...rest } = u.ch; ({ error } = Object.keys(rest).length ? await sb.from('students').update(rest).eq('roll', u.roll) : {}); }
+        if (error) throw error;
+      }));
+      let made = 0, nsess = 0, nrows = 0, lastMod = null, lastSess = null;
+      const rollOf = Object.fromEntries(P.students.map(s => [s.roll, (byRoll[s.roll] || s).roll]));
+      for (const p of plan) {
+        let mid = p.ex ? p.ex.id : null;
+        if (!mid) {
+          const allDone = p.cols.every(c => c.date <= today() && c.marks);
+          const row = await insertCompat('modules', { name:p.m.name, trainer_name:p.m.faculty, batch:'', status:allDone ? 'Completed' : 'Ongoing', faculty_type:EXTERNAL_FACULTY.test(p.m.faculty) ? 'External' : 'Internal' }, ['faculty_type']);
+          mid = row.id; made++;
+        }
+        const todo = p.cols.filter(c => !c.s);
+        let created = [];
+        if (todo.length) {
+          const r = await sb.from('sessions').insert(todo.map(c => ({ module_id:mid, session_date:c.date, topic:p.m.name }))).select();
+          if (r.error) throw r.error; created = r.data; nsess += created.length;
+        }
+        const exAtt = {}; p.cols.forEach(c => { if (c.s) exAtt[c.s.id] = c.s.att; });
+        const out = [];
+        for (const c of p.cols) {
+          const sid = c.s ? c.s.id : (created.find(z => String(z.session_date).slice(0, 10) === c.date) || {}).id;
+          if (!sid || !c.marks) continue;
+          const cur = c.s ? c.s.att : {};
+          P.students.forEach(s => { const have = cur[rollOf[s.roll]]; if (c.present.has(s.roll)) { if (have !== true) out.push({ session_id:sid, roll:rollOf[s.roll], present:true }); } else if (have === undefined) out.push({ session_id:sid, roll:rollOf[s.roll], present:false }); });
+          lastMod = mid; lastSess = sid;
+        }
+        for (let i = 0; i < out.length; i += 500) { const r = await sb.from('attendance').upsert(out.slice(i, i + 500)); if (r.error) throw r.error; }
+        nrows += out.length;
+      }
+      await loadAll();
+      if (lastMod) { ui.modId = lastMod; ui.sessId = null; }
+      render();
+      alert('Attendance imported.\n' + newS.length + ' students added, ' + upd.length + ' updated.\n' + made + ' modules created, ' + nsess + ' sessions created, ' + nrows + ' attendance entries written.' + (plan.some(p => p.m.faculty && !p.ex) ? '\n\nCheck each new module faculty Type (Internal or External) in the Type box on the module card.' : ''));
+    } catch (x) { alert('Import stopped: ' + (x.message || x) + '\nSome of it may already be saved. Press Refresh to check, then upload the same sheet again: it only fills what is missing.'); await loadAll(); render(); }
+  };
+  rd.readAsArrayBuffer(file);
+}
+
+/* ---------- Today panel and attendance page ---------- */
+function openSession(mid, sid) { ui.modId = mid; ui.sessId = sid; ui.adiv = 'All'; ui.aq = ''; setView('modules'); }
+function vToday() {
+  const t = today(), all = [];
+  db.modules.forEach(m => m.sessions.forEach(s => all.push({ m, s })));
+  const td = all.filter(x => x.s.date === t), open = all.filter(x => x.s.date < t && !isMarked(x.s)).sort((a, b) => b.s.date.localeCompare(a.s.date));
+  let h = `<div class="card"><h2>Today's attendance <span class="mute" style="font-size:13px;font-weight:500">${esc(dmy(t))}</span></h2>`;
+  if (!td.length) h += `<p class="mute">No sessions today. Add one on the Training modules page when a class is scheduled.</p>`;
+  td.forEach(({ m, s }) => {
+    const e = enrolled(m), p = e.filter(x => s.att[x.roll]).length;
+    h += `<div class="row"><b>${esc(m.name)}</b><span class="mute">${esc(m.trainer || '')} ${s.location ? '&middot; ' + esc(s.location) : ''}</span><span class="pill">${isMarked(s) ? 'Present ' + p + ' of ' + e.length : 'Not marked yet'}</span>` +
+      divCounts(m, s).filter(x => isMarked(s)).map(x => `<span class="pill">${esc(x.d)} ${x.p}/${x.n}</span>`).join('') + `<button class="btn" onclick="openSession('${m.id}','${s.id}')">${isMarked(s) ? 'Open' : 'Mark attendance'}</button></div>`;
+  });
+  if (open.length) h += `<h3 style="margin:14px 0 6px;font-size:14px">Past sessions with no attendance yet</h3>` + open.slice(0, 10).map(({ m, s }) => `<div class="row"><span>${esc(dmy(s.date))}</span><b>${esc(m.name)}</b><span class="mute">${esc(s.topic)}</span><button class="btn alt" onclick="openSession('${m.id}','${s.id}')">Mark now</button></div>`).join('') + (open.length > 10 ? `<p class="mute">and ${open.length - 10} more.</p>` : '');
+  return h + `</div>`;
+}
+function attStats(m) {
+  const ms = m.sessions.filter(isMarked), e = enrolled(m);
+  const per = e.map(x => ({ x, got:ms.filter(s => s.att[x.roll]).length, pct:attPct(m, x.roll) }));
+  return { ms, e, per };
+}
+function vAttendance() {
+  if (!db.modules.length) return `<div class="card">${empty('No training modules yet.')}</div>`;
+  let m = db.modules.find(x => x.id === ui.amod) || db.modules[0]; ui.amod = m.id;
+  const { ms, e, per } = attStats(m), low = per.filter(r => r.pct !== null && r.pct < ui.threshold).sort((a, b) => a.pct - b.pct);
+  const avg = ms.length && e.length ? Math.round(per.reduce((a, r) => a + (r.pct || 0), 0) / e.length) : null;
+  let h = `<div class="card"><div class="row">` + db.modules.map(x => `<button class="chip ${x.id === m.id ? 'on' : ''}" onclick="ui.amod='${x.id}';render()">${esc(x.name)}</button>`).join('') +
+    `<button class="btn alt" onclick="exportAttendance()">Download attendance (Excel)</button></div></div>
+  <div class="grid"><div class="stat"><i class="ic c1">${ico('users', 24)}</i><div><b>${e.length}</b><span>Students</span></div></div>
+  <div class="stat"><i class="ic c4">${ico('clock', 24)}</i><div><b>${ms.length}</b><span>Sessions taken (of ${m.sessions.length})</span></div></div>
+  <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${avg === null ? '-' : avg + '%'}</b><span>Average attendance</span></div></div>
+  <div class="stat"><i class="ic c3">${ico('clock', 24)}</i><div><b>${low.length}</b><span>Below ${ui.threshold}%</span></div></div></div>`;
+  if (!ms.length) return h + `<div class="card">${empty('No attendance has been marked for this module yet.')}</div>`;
+  const dv = divList().map(d => { const g = per.filter(r => r.x.batch === d); return g.length ? { d, n:g.length, avg:Math.round(g.reduce((a, r) => a + r.pct, 0) / g.length), low:g.filter(r => r.pct < ui.threshold).length } : null; }).filter(Boolean);
+  if (dv.length > 1) h += `<div class="card"><h2>Division-wise attendance</h2>` + wrap(`<table><tr><th>Division</th><th>Students</th><th>Average</th><th>Below ${ui.threshold}%</th></tr>${dv.map(r => `<tr><td><b>${esc(r.d)}</b></td><td>${r.n}</td><td>${pbar(r.avg)}</td><td>${r.low}</td></tr>`).join('')}</table>`) + `</div>`;
+  h += `<div class="card"><h2>Low attendance</h2><div class="row"><label>Show students below</label><input type="number" min="0" max="100" value="${ui.threshold}" style="width:80px" onchange="ui.threshold=Math.max(0,Math.min(100,Number(this.value)||0));render()"><label>%</label></div>`;
+  h += low.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Division</th><th>Present</th><th>Attendance</th></tr>${low.slice(0, 150).map(r => `<tr><td>${esc(r.x.roll)}</td><td>${person(r.x.name)}</td><td>${esc(r.x.batch)}</td><td>${r.got} of ${ms.length}</td><td>${pbar(r.pct)}</td></tr>`).join('')}</table></div>` + (low.length > 150 ? `<p class="mute">Showing 150 of ${low.length}. Download the Excel file for everyone.</p>` : '') : empty('Nobody is below ' + ui.threshold + '%.');
+  return h + `</div>`;
+}
+function exportAttendance() {
+  const wb = XLSX.utils.book_new(), sum = [], used = new Set();
+  db.modules.forEach(m => {
+    const { ms, e, per } = attStats(m), ses = m.sessions.slice().sort((a, b) => a.date.localeCompare(b.date));
+    const rows = per.map(r => { const o = { 'Roll No.':r.x.roll, 'Enrollment no.':r.x.enrolment, 'Student Name':r.x.name, Division:r.x.batch };
+      ses.forEach(s => o[dmy(s.date)] = isMarked(s) ? (s.att[r.x.roll] ? 1 : '') : '');
+      o['Total present'] = r.got; o['Sessions taken'] = ms.length; o['Attendance %'] = r.pct === null ? '' : r.pct; return o; });
+    const tot = { 'Roll No.':'', 'Enrollment no.':'', 'Student Name':'Total present', Division:'' }; ses.forEach(s => tot[dmy(s.date)] = isMarked(s) ? e.filter(x => s.att[x.roll]).length : '');
+    rows.push(tot);
+    let nm = m.name.replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 28) || 'Module', k = 2; while (used.has(nm.toLowerCase())) nm = nm.slice(0, 26) + ' ' + k++; used.add(nm.toLowerCase());
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length > 1 ? rows : [{ Note:'No students' }]), nm);
+    sum.push({ Module:m.name, Faculty:m.trainer, Type:m.facultyType, Students:e.length, 'Sessions planned':m.sessions.length, 'Sessions taken':ms.length, 'Average attendance %':ms.length && e.length ? Math.round(per.reduce((a, r) => a + (r.pct || 0), 0) / e.length) : '', ['Below ' + ui.threshold + '%']:per.filter(r => r.pct !== null && r.pct < ui.threshold).length });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum), 'Summary');
+  wb.SheetNames.unshift(wb.SheetNames.pop());
+  XLSX.writeFile(wb, 'attendance-' + today() + '.xlsx');
+}
+
+/* ---------- Daily attendance ---------- */
+const isMarked = s => Object.keys(s.att).length > 0;
+const isFuture = s => s.date > today();
+const safeName = n => String(n || 'file').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-60);
+function sessStudents(m) {
+  const t = ui.aq.trim().toLowerCase();
+  return enrolled(m).filter(x => (ui.adiv === 'All' || x.batch === ui.adiv) && (!t || x.roll.toLowerCase().includes(t) || x.name.toLowerCase().includes(t)));
+}
+function divCounts(m, s) {
+  return divList().map(d => { const e = enrolled(m).filter(x => x.batch === d); return e.length ? { d, p:e.filter(x => s.att[x.roll]).length, n:e.length } : null; }).filter(Boolean);
+}
 function vSessions(m) {
   let h = `<div class="card"><h2>Sessions and attendance</h2><div class="row">
     <input id="ss_date" type="date" value="${today()}"><input id="ss_topic" placeholder="Session name / topic"><input id="ss_loc" placeholder="Location (e.g. Room 208)" style="width:170px">
     <label>In</label><input id="ss_in" type="time"><label>Out</label><input id="ss_out" type="time">
     <button class="btn" onclick="addSession()">Add session</button></div>`;
   if (!m.sessions.length) return h + empty('No sessions yet.') + `</div>`;
-  h += `<div class="row">` + m.sessions.map(s => `<button class="chip ${s.id === ui.sessId ? 'on' : ''}" onclick="ui.sessId='${s.id}';render()">${esc(s.date)} ${esc(s.topic)}</button>`).join('') + `</div>`;
+  h += `<div class="row">` + m.sessions.map(s => `<button class="chip ${s.id === ui.sessId ? 'on' : ''}" onclick="ui.sessId='${s.id}';ui.adiv='All';ui.aq='';render()">${esc(s.date)} ${esc(s.topic)} <span style="opacity:.7;font-size:12px">${isFuture(s) ? 'upcoming' : isMarked(s) ? enrolled(m).filter(x => s.att[x.roll]).length + ' present' : 'not marked'}</span></button>`).join('') + `</div>`;
   const s = m.sessions.find(x => x.id === ui.sessId);
   if (s) {
-    const e = enrolled(m), pres = e.filter(x => s.att[x.roll]).length;
+    const e = enrolled(m), pres = e.filter(x => s.att[x.roll]).length, rows = sessStudents(m), fut = isFuture(s);
     h += `<div class="row"><label>Session name</label><input value="${esc(s.topic)}" onchange="updSess('topic',this.value)"><label>Location</label><input value="${esc(s.location)}" onchange="updSess('location',this.value)" style="width:150px">
       <label>In</label><input type="time" value="${esc(tm(s.inTime))}" onchange="updSess('in_time',this.value)"><label>Out</label><input type="time" value="${esc(tm(s.outTime))}" onchange="updSess('out_time',this.value)"></div>`;
-    h += `<div class="row"><b>${esc(s.date)} ${esc(s.topic)}</b><span class="mute">${pres} of ${e.length} present</span>
-      <button class="btn alt" onclick="markAll(true)">All present</button><button class="btn alt" onclick="markAll(false)">All absent</button>
+    h += `<div class="row"><b>${esc(s.date)} ${esc(s.topic)}</b><span class="pill" id="pres_count">Present ${pres} of ${e.length}</span>${fut ? '<span class="pill" style="background:#fef3c7;color:#92400e">Upcoming: attendance opens on this date</span>' : ''}
       <button class="btn del" onclick="delSession()">Delete session</button></div>`;
-    h += e.length ? `<div class="scroll"><table><tr><th>Present</th><th>Roll</th><th>Name</th></tr>` +
-      e.map(x => `<tr class="${s.att[x.roll] ? 'pres' : ''}"><td><input type="checkbox" ${s.att[x.roll] ? 'checked' : ''} data-r="${esc(x.roll)}" onchange="mark(this.dataset.r,this.checked)"></td><td>${esc(x.roll)}</td><td>${person(x.name)}</td></tr>`).join('') + `</table></div>` : empty('No students in this batch.');
+    const dc = divCounts(m, s);
+    if (dc.length > 1) h += `<div class="row">` + dc.map(x => `<span class="pill">${esc(x.d)}: ${x.p}/${x.n}</span>`).join('') + `</div>`;
+    /* signature sheet */
+    h += `<div class="row"><b>Signature sheet</b>` + (s.sheetPath ? `<span class="pill" style="background:#e6f8f0;color:#0b7a53">${esc(s.sheetName || 'attached')}</span><button class="btn alt" onclick="viewSheet()">View</button><button class="btn del" onclick="removeSheet()">Remove</button>` : `<span class="mute">Not attached</span>`) +
+      `<button class="btn alt" onclick="document.getElementById('a_sheet').click()">${s.sheetPath ? 'Replace' : 'Upload scan or photo'}</button><input id="a_sheet" type="file" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="uploadSheet(this.files[0]);this.value=''"><span class="mute" style="font-size:12.5px">PDF, JPG or PNG, up to 5 MB</span></div>`;
+    if (!fut) h += `<div class="row" style="align-items:flex-start"><textarea id="a_paste" rows="3" style="flex:1;min-width:240px" placeholder="Paste or type the roll numbers from the signature sheet who were present, e.g. A01, A05, B12 (commas, spaces or new lines)"></textarea>
+      <button class="btn" onclick="pasteRolls()">Mark these present</button></div>`;
+    h += divChips(ui.adiv, "ui.adiv=this.dataset.d;render()", d => d === 'All' ? e.length : e.filter(x => x.batch === d).length);
+    h += `<div class="row"><input id="a_q" placeholder="Search roll or name" value="${esc(ui.aq)}" oninput="ui.aq=this.value;keepFocus('a_q',this)" style="min-width:240px">
+      <button class="btn alt" ${fut ? 'disabled' : ''} onclick="markAll(true)">${ui.adiv === 'All' && !ui.aq ? 'All present' : 'Shown present'}</button><button class="btn alt" ${fut ? 'disabled' : ''} onclick="markAll(false)">${ui.adiv === 'All' && !ui.aq ? 'All absent' : 'Shown absent'}</button>
+      <span class="mute" style="font-size:13px">${rows.length} students shown. Not ticked = absent.</span></div>`;
+    h += rows.length ? `<div class="scroll"><table><tr><th>Present</th><th>Roll</th><th>Name</th><th>Division</th></tr>` +
+      rows.map(x => `<tr class="${s.att[x.roll] ? 'pres' : ''}"><td><input type="checkbox" ${s.att[x.roll] ? 'checked' : ''} ${fut ? 'disabled' : ''} data-r="${esc(x.roll)}" onchange="mark(this.dataset.r,this.checked)"></td><td>${esc(x.roll)}</td><td>${person(x.name)}</td><td>${esc(x.batch)}</td></tr>`).join('') + `</table></div>` : empty('No students match.');
   }
   return h + `</div>`;
 }
+function keepFocus(id, el) { const p = el.selectionStart; render(); const n = document.getElementById(id); n.focus(); n.setSelectionRange(p, p); }
 async function addSession() {
   const date = val('ss_date');
   if (!date) return alert('Pick a date.');
@@ -1081,19 +1289,68 @@ async function updSess(col, v) {
   if (inT && outT && String(outT).slice(0, 5) <= String(inT).slice(0, 5)) { alert('The out time must be after the in time.'); return render(); }
   await updCompat('sessions', s.id, { [col]:nv }); await loadAll(); render();
 }
+async function writeAtt(s, rows) {
+  rows.forEach(r => s.att[r.roll] = r.present); render();
+  try { for (let i = 0; i < rows.length; i += 500) await q(sb.from('attendance').upsert(rows.slice(i, i + 500))); }
+  catch (e) { await loadAll(); render(); }
+}
 async function mark(roll, v) {
   const s = mod().sessions.find(x => x.id === ui.sessId);
-  s.att[roll] = v; render();
-  try { await q(sb.from('attendance').upsert({ session_id:s.id, roll, present:v })); } catch (e) { await loadAll(); render(); }
+  if (isFuture(s)) return alert('You cannot mark attendance for a session that has not happened yet.');
+  await writeAtt(s, [{ session_id:s.id, roll, present:v }]);
 }
 async function markAll(v) {
   const m = mod(), s = m.sessions.find(x => x.id === ui.sessId);
-  const rows = enrolled(m).map(x => ({ session_id:s.id, roll:x.roll, present:v }));
-  rows.forEach(r => s.att[r.roll] = v); render();
-  try { for (let i = 0; i < rows.length; i += 200) await q(sb.from('attendance').upsert(rows.slice(i, i + 200))); } catch (e) { await loadAll(); render(); }
+  if (isFuture(s)) return alert('You cannot mark attendance for a session that has not happened yet.');
+  const rows = sessStudents(m).map(x => ({ session_id:s.id, roll:x.roll, present:v }));
+  if (!rows.length) return;
+  await writeAtt(s, rows);
+}
+async function pasteRolls() {
+  const m = mod(), s = m.sessions.find(x => x.id === ui.sessId), box = document.getElementById('a_paste');
+  if (isFuture(s)) return alert('You cannot mark attendance for a session that has not happened yet.');
+  const toks = [...new Set(box.value.split(/[\s,;|]+/).map(nr).map(t => t.replace(/[^A-Z0-9\-\/]/g, '')).filter(Boolean))];
+  if (!toks.length) return alert('Type or paste at least one roll number.');
+  const byN = Object.fromEntries(enrolled(m).map(x => [nr(x.roll), x.roll])), ok = [], bad = [];
+  toks.forEach(t => byN[t] ? ok.push(byN[t]) : bad.push(t));
+  if (ok.length) {
+    // everyone in the class who has no mark yet becomes absent, so the session counts as taken
+    const absent = enrolled(m).filter(x => s.att[x.roll] === undefined && !ok.includes(x.roll)).map(x => ({ session_id:s.id, roll:x.roll, present:false }));
+    await writeAtt(s, absent.concat(ok.map(r => ({ session_id:s.id, roll:r, present:true }))));
+  }
+  toast(ok.length + ' marked present.' + (bad.length ? ' Not found in this class: ' + bad.slice(0, 15).join(', ') + (bad.length > 15 ? ' and ' + (bad.length - 15) + ' more' : '') + '.' : ''), bad.length > 0);
+  if (bad.length) { const b = document.getElementById('a_paste'); if (b) b.value = bad.join(', '); }
+}
+async function uploadSheet(f) {
+  if (!f) return;
+  const s = mod().sessions.find(x => x.id === ui.sessId);
+  if (!/\.(pdf|jpe?g|png)$/i.test(f.name)) return alert('Please choose a PDF, JPG or PNG file.');
+  if (f.size > 5 * 1024 * 1024) return alert('The file is too big. The limit is 5 MB.');
+  const path = s.id + '/' + Date.now() + '-' + safeName(f.name), old = s.sheetPath;
+  const up = await sb.storage.from('signature-sheets').upload(path, f, { contentType:f.type });
+  if (up.error) return alert(/bucket/i.test(up.error.message) ? DB_UPDATE_MSG : 'Upload failed: ' + up.error.message);
+  const r = await sb.from('sessions').update({ sheet_path:path, sheet_name:f.name }).eq('id', s.id);
+  if (r.error) { await sb.storage.from('signature-sheets').remove([path]); return alert(/column|schema cache/i.test(r.error.message) ? DB_UPDATE_MSG : r.error.message); }
+  if (old) await sb.storage.from('signature-sheets').remove([old]);
+  await loadAll(); render(); toast('Signature sheet saved.');
+}
+async function viewSheet() {
+  const s = mod().sessions.find(x => x.id === ui.sessId);
+  const { data, error } = await sb.storage.from('signature-sheets').createSignedUrl(s.sheetPath, 300);
+  if (error) return alert('Could not open the file: ' + error.message);
+  window.open(data.signedUrl, '_blank');
+}
+async function removeSheet() {
+  const s = mod().sessions.find(x => x.id === ui.sessId);
+  if (!confirm('Remove the signature sheet from this session?')) return;
+  await updCompat('sessions', s.id, { sheet_path:null, sheet_name:null });
+  await sb.storage.from('signature-sheets').remove([s.sheetPath]);
+  await loadAll(); render();
 }
 async function delSession() {
+  const s = mod().sessions.find(x => x.id === ui.sessId);
   if (!confirm('Delete this session?')) return;
+  if (s && s.sheetPath) await sb.storage.from('signature-sheets').remove([s.sheetPath]);
   await q(sb.from('sessions').delete().eq('id', ui.sessId)); ui.sessId = null; await loadAll(); render();
 }
 

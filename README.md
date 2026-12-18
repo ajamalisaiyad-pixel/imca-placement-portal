@@ -70,3 +70,11 @@ Users page, **Ready to link**: accounts whose typed roll number (ignoring case a
 ## Users and Students: add, edit, delete
 - **Users**: **Add user** (name, email, role, optionally link a free student record) creates a confirmed login and shows a temporary password once. **Edit** changes name and email. **Delete** removes the login (never your own); the student record and its data stay and can be linked to a new account. These use `/api/admin` and need `SUPABASE_SERVICE_ROLE_KEY` in Vercel.
 - **Students**: **Edit** changes name, division, enrolment number, email, phone, CGPA and backlogs (roll number is fixed). Add and Delete were already there.
+
+## Daily attendance
+
+- **Upload attendance sheet** (Training modules page, coordinator): an Excel sheet with Roll No., Enrollment no., Student Name, Division, and one column per session under a module header such as `Aptitude Training (Kathan Sir)`, with the dates in the row below. `1` = present, blank = absent. It adds missing students, creates the modules and sessions, and writes attendance. It is safe to upload again: it never turns an existing mark into absent, and new date columns are added.
+- **Daily marking** (session view): division chips, search, "Shown present / absent", and a box to paste the roll numbers from the signature sheet. Sessions in the future cannot be marked.
+- **Signature sheet**: attach a PDF/JPG/PNG scan to each session (private bucket `signature-sheets`, coordinator and the module's own trainer only).
+- **Attendance page**: percentage per module and division, students below the minimum (default 75%), and an Excel download in the same layout as the sheet.
+- Percentages count only sessions that have been marked. Run `supabase/run-this-once.sql` again to get the new columns and bucket (`patch-7-attendance.sql`).
