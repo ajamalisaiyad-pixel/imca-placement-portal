@@ -170,7 +170,7 @@ const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
+const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75 };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -771,16 +771,21 @@ function vStudents() {
     <input id="s_email" placeholder="Email"><input id="s_phone" placeholder="Phone"><input id="s_cgpa" type="number" step="0.01" placeholder="CGPA"><input id="s_back" type="number" placeholder="Backlogs">
     <button class="btn" onclick="addStudent()">Add</button></div>` : ''}</div>
   <div class="card"><h2>Students <span class="pill">${list.length}${filtered ? ' of ' + db.students.length : ''}</span></h2>`;
+  const es = ui.editStu && db.students.find(x => x.roll === ui.editStu);
+  h = (es ? `<div class="card"><h2>Edit student <span class="pill">${esc(es.roll)}</span></h2><div class="row">
+    <input id="es_name" placeholder="Name" value="${esc(es.name)}"><input id="es_batch" list="batches" placeholder="Division" value="${esc(es.batch)}">${batchList()}<input id="es_enrol" placeholder="Enrolment no." value="${esc(es.enrolment)}">
+    <input id="es_email" placeholder="Email" value="${esc(es.email)}"><input id="es_phone" placeholder="Phone" value="${esc(es.phone)}"><input id="es_cgpa" type="number" step="0.01" placeholder="CGPA" value="${esc(es.cgpa)}"><input id="es_back" type="number" placeholder="Backlogs" value="${esc(es.backlogs)}">
+    <button class="btn" onclick="saveStudent()">Save</button><button class="btn alt" onclick="ui.editStu=null;render()">Cancel</button></div><p class="mute" style="margin:0;font-size:12.5px">The roll number cannot be changed. To fix a wrong roll number, delete the student and add again.</p></div>` : '') + h;
   h += divChips(ui.div, "setFilter('div',this.dataset.d)", d => d === 'All' ? db.students.length : db.students.filter(s => s.batch === d).length);
   h += `<div class="row"><input placeholder="Search roll, name, enrolment or phone" value="${esc(ui.q)}" oninput="ui.q=this.value;ui.page=0;renderKeep(this)" style="min-width:310px">
     <select onchange="setFilter('sstat',this.value)"><option value="All">Any placement status</option>${STATUSES.map(x => `<option ${ui.sstat === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <select onchange="setFilter('sacc',this.value)">${['All', 'Linked', 'Not linked'].map(x => `<option value="${x}" ${ui.sacc === x ? 'selected' : ''}>${x === 'All' ? 'Any account' : x === 'Linked' ? 'Has a linked account' : 'No linked account'}</option>`).join('')}</select>
     ${filtered ? `<a class="lnk" onclick="ui.div='All';ui.sstat='All';ui.sacc='All';ui.q='';ui.page=0;render()">Clear filters</a>` : ''}</div>`;
-  h += rows.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Division</th><th>Contact</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th></th></tr>` +
+  h += rows.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Division</th><th>Contact</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th>Actions</th></tr>` +
     rows.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name, s.enrolment)}</td><td>${esc(s.batch)}${s.batchType === 'OJT' ? ' <span class="pill">OJT</span>' : ''}</td><td>${esc(s.phone)}${s.email ? '<br><span class="mute" style="font-size:12px">' + esc(s.email) + '</span>' : ''}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
       <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">Not linked</span>')}</td>
       <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-      <td><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></td></tr>`).join('') + `</table></div>
+      <td><div class="row" style="margin:0"><button class="btn alt" style="padding:6px 12px;font-size:13px" data-r="${esc(s.roll)}" onclick="ui.editStu=this.dataset.r;render();window.scrollTo(0,0)">Edit</button><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></div></td></tr>`).join('') + `</table></div>
     <div class="row" style="margin:12px 0 0;justify-content:space-between"><span class="mute" style="font-size:13px">Showing ${ui.page * pageSize() + 1} to ${ui.page * pageSize() + rows.length} of ${list.length}</span>
     <span class="row" style="margin:0"><button class="btn alt" ${ui.page === 0 ? 'disabled' : ''} onclick="ui.page--;render()">Previous</button><span class="mute" style="font-size:13px">Page ${ui.page + 1} of ${pages}</span><button class="btn alt" ${ui.page >= pages - 1 ? 'disabled' : ''} onclick="ui.page++;render()">Next</button></span></div>` : empty(db.students.length ? 'No student matches these filters.' : 'No students yet. Upload your Excel list above.');
   return h + `</div>`;
@@ -796,6 +801,18 @@ async function addStudent() {
   if (!roll || !name) return alert('Roll no and name are required.');
   await q(sb.from('students').insert({ roll, name, batch:val('s_batch'), email:val('s_email'), phone:val('s_phone'), cgpa:val('s_cgpa'), backlogs:val('s_back'), status:'Not registered' }));
   await loadAll(); render();
+}
+async function saveStudent() {
+  const g = id => document.getElementById(id).value.trim(), name = g('es_name').replace(/\s+/g, ' ');
+  if (!name) return alert('Name is required.');
+  const cg = g('es_cgpa'); if (cg !== '' && (isNaN(+cg) || +cg < 0 || +cg > 10)) return alert('CGPA must be a number from 0 to 10.');
+  const bk = g('es_back'); if (bk !== '' && (isNaN(+bk) || +bk < 0)) return alert('Backlogs must be 0 or more.');
+  const email = g('es_email'); if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('Enter a valid email address or leave it empty.');
+  const patch = { name, batch:g('es_batch'), email, phone:g('es_phone'), cgpa:cg, backlogs:bk, enrolment:g('es_enrol') };
+  let r = await sb.from('students').update(patch).eq('roll', ui.editStu);
+  if (r.error && /enrolment/i.test(r.error.message)) { delete patch.enrolment; r = await sb.from('students').update(patch).eq('roll', ui.editStu); if (!r.error) toast('Saved, but the enrolment number needs the database update (run-this-once.sql).', true); }
+  if (r.error) return alert(r.error.message);
+  ui.editStu = null; await loadAll(); render(); toast('Student updated');
 }
 async function setStatus(roll, v) { db.students.find(s => s.roll === roll).status = v; await q(sb.from('students').update({ status:v }).eq('roll', roll)); }
 async function delStudent(roll) {
@@ -871,12 +888,13 @@ function vUsers() {
         link = `<input id="lk_${u.id}" list="freeStudents" placeholder="Type roll or name" value="${sug ? esc(sug.roll + ' - ' + sug.name) : ''}" style="width:220px"> <button class="btn" data-u="${u.id}" onclick="linkUser(this.dataset.u)">Link</button>${sug ? ' <span class="mute" style="font-size:12px">suggested match</span>' : ''}`;
       }
     }
-    const rst = u.id === me.id ? '' : `<button class="btn alt" style="padding:6px 12px;font-size:13px" data-u="${u.id}" onclick="resetPassword(this.dataset.u)">Reset password</button>`;
+    const sm = 'padding:6px 12px;font-size:13px';
+    const rst = `<div class="row" style="margin:0">${u.id === me.id ? '' : `<button class="btn alt" style="${sm}" data-u="${u.id}" onclick="resetPassword(this.dataset.u)">Reset password</button>`}<button class="btn alt" style="${sm}" data-u="${u.id}" onclick="ui.editUser=this.dataset.u;render();window.scrollTo(0,0)">Edit</button>${u.id === me.id ? '' : `<button class="btn del" style="${sm}" data-u="${u.id}" onclick="deleteUser(this.dataset.u)">Delete</button>`}</div>`;
     return `<tr><td>${person(u.full_name || u.email, u.claimed_roll ? 'Says roll: ' + u.claimed_roll : '')}</td><td>${esc(u.email)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
       `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td><td>${link}</td><td>${rst}</td></tr>`;
   }).join('');
-  return vLinkPlan() + `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +
-    (db.users.length ? `<datalist id="freeStudents">${free.map(s => `<option value="${esc(s.roll)} - ${esc(s.name)}"></option>`).join('')}</datalist><div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked student record</th><th></th></tr>${rows}</table></div>` : empty('No users.')) + `</div>`;
+  return vUserForms(free) + vLinkPlan() + `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +
+    (db.users.length ? `<div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked student record</th><th>Actions</th></tr>${rows}</table></div>` : empty('No users.')) + `</div>`;
 }
 const nr = s => String(s || '').toUpperCase().replace(/\s+/g, '');
 const nameWords = s => String(s || '').toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 3);
@@ -924,6 +942,39 @@ async function linkMany() {
   for (let i = 0; i < picks.length; i += 8) await Promise.all(picks.slice(i, i + 8).map(one));
   await loadAll(); render();
   alert(done + ' linked.' + (failed.length ? '\n' + failed.length + ' could not be linked:\n' + failed.slice(0, 5).join('\n') : ''));
+}
+function vUserForms(free) {
+  let h = `<datalist id="freeStudents">${free.map(s => `<option value="${esc(s.roll)} - ${esc(s.name)}"></option>`).join('')}</datalist><div class="row" style="margin-bottom:14px"><button class="btn" onclick="ui.showAddUser=!ui.showAddUser;ui.editUser=null;render()">${ui.showAddUser ? 'Close' : 'Add user'}</button></div>`;
+  if (ui.showAddUser) h += `<div class="card"><h2>Add a user</h2><p class="mute" style="margin-top:0">Creates the login now (no email is sent). You get a temporary password to give them once.</p><div class="row">
+    <input id="au_name" placeholder="Full name"><input id="au_email" type="email" placeholder="Email"><select id="au_role"><option>student</option><option>trainer</option><option>coordinator</option></select>
+    <input id="au_roll" list="freeStudents" placeholder="Link to student (optional, students only)" style="min-width:260px">
+    <button class="btn" onclick="addUser()">Create user</button></div></div>`;
+  const eu = ui.editUser && db.users.find(x => x.id === ui.editUser);
+  if (eu) h += `<div class="card"><h2>Edit user</h2><div class="row"><input id="eu_name" placeholder="Full name" value="${esc(eu.full_name || '')}"><input id="eu_email" type="email" placeholder="Email" value="${esc(eu.email)}" style="min-width:240px">
+    <button class="btn" onclick="saveUser()">Save</button><button class="btn alt" onclick="ui.editUser=null;render()">Cancel</button></div><p class="mute" style="margin:0;font-size:12.5px">Changing the email changes what the person types to sign in. Their password stays the same.</p></div>`;
+  return h;
+}
+async function addUser() {
+  const g = id => document.getElementById(id).value.trim(), email = g('au_email').toLowerCase(), role = g('au_role'), roll = g('au_roll').split(' - ')[0].trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('Enter a valid email address.');
+  if (roll && role !== 'student') return alert('Only a student account can be linked to a student record.');
+  if (roll && !db.students.some(s => s.roll === roll && !s.linked)) return alert('Pick a student from the list who is not linked yet, or leave it empty.');
+  if (role === 'coordinator' && !confirm('A coordinator can see and change all data. Continue?')) return;
+  const r = await adminCall({ action:'create_user', email, full_name:g('au_name'), role, roll:roll || undefined });
+  ui.showAddUser = false; await loadAll(); render();
+  showCredentials('User created', r.email, r.password);
+}
+async function saveUser() {
+  const g = id => document.getElementById(id).value.trim(), email = g('eu_email').toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return alert('Enter a valid email address.');
+  await adminCall({ action:'update_user', user_id:ui.editUser, email, full_name:g('eu_name') });
+  ui.editUser = null; await loadAll(); render(); toast('User updated');
+}
+async function deleteUser(id) {
+  const u = db.users.find(x => x.id === id);
+  if (!confirm('Delete the login for ' + (u ? (u.full_name || u.email) + ' (' + u.email + ')' : 'this user') + '?\\n\\nThey will no longer be able to sign in. Their student record and any attendance or scores stay in the portal, and can be linked to a new account.')) return;
+  await adminCall({ action:'delete_user', user_id:id });
+  await loadAll(); render(); toast('User deleted');
 }
 async function linkUser(id) {
   const roll = document.getElementById('lk_' + id).value.split(' - ')[0].trim();

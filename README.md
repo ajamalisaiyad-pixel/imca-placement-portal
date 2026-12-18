@@ -66,3 +66,7 @@ Training modules now have a faculty type (Internal / External); sessions have in
 
 ## Bulk link
 Users page, **Ready to link**: accounts whose typed roll number (ignoring case and spaces) matches exactly one unlinked student are listed with ticks. Accounts whose name looks different are left unticked. **Link selected students** links them in one go. Accounts with a duplicate claim, unknown roll, blank roll, or an already-linked student are listed under **Needs your check** and are linked by hand.
+
+## Users and Students: add, edit, delete
+- **Users**: **Add user** (name, email, role, optionally link a free student record) creates a confirmed login and shows a temporary password once. **Edit** changes name and email. **Delete** removes the login (never your own); the student record and its data stay and can be linked to a new account. These use `/api/admin` and need `SUPABASE_SERVICE_ROLE_KEY` in Vercel.
+- **Students**: **Edit** changes name, division, enrolment number, email, phone, CGPA and backlogs (roll number is fixed). Add and Delete were already there.
