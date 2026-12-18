@@ -170,7 +170,7 @@ const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75, adiv:'All', aq:'', amod:null };
+const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75, adiv:'All', aq:'', amod:null, sheetUrl:null, sheetFor:null };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1203,7 +1203,7 @@ function vAttendance() {
   const { ms, e, per } = attStats(m), low = per.filter(r => r.pct !== null && r.pct < ui.threshold).sort((a, b) => a.pct - b.pct);
   const avg = ms.length && e.length ? Math.round(per.reduce((a, r) => a + (r.pct || 0), 0) / e.length) : null;
   let h = `<div class="card"><div class="row">` + db.modules.map(x => `<button class="chip ${x.id === m.id ? 'on' : ''}" onclick="ui.amod='${x.id}';render()">${esc(x.name)}</button>`).join('') +
-    `<button class="btn alt" onclick="exportAttendance()">Download attendance (Excel)</button></div></div>
+    `<button class="btn alt" onclick="exportAttendance()">Download attendance (Excel)</button><button class="btn alt" onclick="exportStudentWise()">Student-wise report</button><button class="btn alt" onclick="exportDivisionWise()">Division-wise report</button></div></div>
   <div class="grid"><div class="stat"><i class="ic c1">${ico('users', 24)}</i><div><b>${e.length}</b><span>Students</span></div></div>
   <div class="stat"><i class="ic c4">${ico('clock', 24)}</i><div><b>${ms.length}</b><span>Sessions taken (of ${m.sessions.length})</span></div></div>
   <div class="stat"><i class="ic c2">${ico('check', 24)}</i><div><b>${avg === null ? '-' : avg + '%'}</b><span>Average attendance</span></div></div>
@@ -1214,6 +1214,28 @@ function vAttendance() {
   h += `<div class="card"><h2>Low attendance</h2><div class="row"><label>Show students below</label><input type="number" min="0" max="100" value="${ui.threshold}" style="width:80px" onchange="ui.threshold=Math.max(0,Math.min(100,Number(this.value)||0));render()"><label>%</label></div>`;
   h += low.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Division</th><th>Present</th><th>Attendance</th></tr>${low.slice(0, 150).map(r => `<tr><td>${esc(r.x.roll)}</td><td>${person(r.x.name)}</td><td>${esc(r.x.batch)}</td><td>${r.got} of ${ms.length}</td><td>${pbar(r.pct)}</td></tr>`).join('')}</table></div>` + (low.length > 150 ? `<p class="mute">Showing 150 of ${low.length}. Download the Excel file for everyone.</p>` : '') : empty('Nobody is below ' + ui.threshold + '%.');
   return h + `</div>`;
+}
+function exportStudentWise() {
+  const mods = db.modules.map(m => ({ m, st:attStats(m) })), rows = db.students.slice().sort((a, b) => (a.batch || '').localeCompare(b.batch || '') || a.roll.localeCompare(b.roll, undefined, { numeric:true })).map(x => {
+    const o = { 'Roll No.':x.roll, 'Enrollment no.':x.enrolment, 'Student Name':x.name, Division:x.batch }; let g = 0, t = 0;
+    mods.forEach(({ m, st }) => { const en = enrolled(m).some(y => y.roll === x.roll); const r = st.per.find(p => p.x.roll === x.roll);
+      o[m.name + ' present'] = r ? r.got : ''; o[m.name + ' of'] = en ? st.ms.length : ''; o[m.name + ' %'] = r && r.pct !== null ? r.pct : ''; if (r) { g += r.got; t += st.ms.length; } });
+    o['Overall present'] = g; o['Overall sessions'] = t; o['Overall %'] = t ? Math.round(100 * g / t) : ''; o['Below ' + ui.threshold + '%'] = t && Math.round(100 * g / t) < ui.threshold ? 'Yes' : ''; return o; });
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Note:'No students' }]), 'Student-wise'); XLSX.writeFile(wb, 'student-wise-attendance-' + today() + '.xlsx');
+}
+function exportDivisionWise() {
+  const wb = XLSX.utils.book_new(), sum = [];
+  db.modules.forEach(m => {
+    const { ms, per } = attStats(m), ses = m.sessions.filter(isMarked).sort((a, b) => a.date.localeCompare(b.date));
+    divList().forEach(d => { const g = per.filter(r => r.x.batch === d); if (!g.length) return;
+      const o = { Module:m.name, Division:d, Students:g.length, 'Sessions taken':ms.length };
+      ses.forEach(s => o[dmy(s.date)] = g.filter(r => s.att[r.x.roll]).length);
+      o['Average attendance %'] = ms.length ? Math.round(g.reduce((a, r) => a + r.pct, 0) / g.length) : ''; o['Below ' + ui.threshold + '%'] = g.filter(r => r.pct !== null && r.pct < ui.threshold).length; sum.push(o); });
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum.length ? sum : [{ Note:'No attendance yet' }]), 'Division-wise');
+  divList().forEach(d => { const rows = []; db.modules.forEach(m => { const { ms, per } = attStats(m); per.filter(r => r.x.batch === d).forEach(r => rows.push({ Division:d, 'Roll No.':r.x.roll, 'Student Name':r.x.name, Module:m.name, Present:r.got, 'Sessions taken':ms.length, 'Attendance %':r.pct === null ? '' : r.pct })); });
+    if (rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Div ' + d.slice(0, 20)); });
+  XLSX.writeFile(wb, 'division-wise-attendance-' + today() + '.xlsx');
 }
 function exportAttendance() {
   const wb = XLSX.utils.book_new(), sum = [], used = new Set();
@@ -1250,7 +1272,7 @@ function vSessions(m) {
     <label>In</label><input id="ss_in" type="time"><label>Out</label><input id="ss_out" type="time">
     <button class="btn" onclick="addSession()">Add session</button></div>`;
   if (!m.sessions.length) return h + empty('No sessions yet.') + `</div>`;
-  h += `<div class="row">` + m.sessions.map(s => `<button class="chip ${s.id === ui.sessId ? 'on' : ''}" onclick="ui.sessId='${s.id}';ui.adiv='All';ui.aq='';render()">${esc(s.date)} ${esc(s.topic)} <span style="opacity:.7;font-size:12px">${isFuture(s) ? 'upcoming' : isMarked(s) ? enrolled(m).filter(x => s.att[x.roll]).length + ' present' : 'not marked'}</span></button>`).join('') + `</div>`;
+  h += `<div class="row">` + m.sessions.map(s => `<button class="chip ${s.id === ui.sessId ? 'on' : ''}" onclick="ui.sessId='${s.id}';ui.adiv='All';ui.aq='';ui.sheetUrl=null;render()">${esc(s.date)} ${esc(s.topic)} <span style="opacity:.7;font-size:12px">${isFuture(s) ? 'upcoming' : isMarked(s) ? enrolled(m).filter(x => s.att[x.roll]).length + ' present' : 'not marked'}</span></button>`).join('') + `</div>`;
   const s = m.sessions.find(x => x.id === ui.sessId);
   if (s) {
     const e = enrolled(m), pres = e.filter(x => s.att[x.roll]).length, rows = sessStudents(m), fut = isFuture(s);
@@ -1261,9 +1283,10 @@ function vSessions(m) {
     const dc = divCounts(m, s);
     if (dc.length > 1) h += `<div class="row">` + dc.map(x => `<span class="pill">${esc(x.d)}: ${x.p}/${x.n}</span>`).join('') + `</div>`;
     /* signature sheet */
-    h += `<div class="row"><b>Signature sheet</b>` + (s.sheetPath ? `<span class="pill" style="background:#e6f8f0;color:#0b7a53">${esc(s.sheetName || 'attached')}</span><button class="btn alt" onclick="viewSheet()">View</button><button class="btn del" onclick="removeSheet()">Remove</button>` : `<span class="mute">Not attached</span>`) +
-      `<button class="btn alt" onclick="document.getElementById('a_sheet').click()">${s.sheetPath ? 'Replace' : 'Upload scan or photo'}</button><input id="a_sheet" type="file" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="uploadSheet(this.files[0]);this.value=''"><span class="mute" style="font-size:12.5px">PDF, JPG or PNG, up to 5 MB</span></div>`;
-    if (!fut) h += `<div class="row" style="align-items:flex-start"><textarea id="a_paste" rows="3" style="flex:1;min-width:240px" placeholder="Paste or type the roll numbers from the signature sheet who were present, e.g. A01, A05, B12 (commas, spaces or new lines)"></textarea>
+    h += `<div class="row"><b>Signature sheet</b>` + (s.sheetPath ? `<span class="pill" style="background:#e6f8f0;color:#0b7a53">${esc(s.sheetName || 'attached')}</span><button class="btn alt" onclick="${ui.sheetFor === s.id ? 'ui.sheetUrl=null;render()' : 'showSheet()'}">${ui.sheetFor === s.id ? 'Hide' : 'View'}</button><button class="btn del" onclick="removeSheet()">Remove</button>` : `<span class="mute">Not attached</span>`) +
+      `<button class="btn ${s.sheetPath ? 'alt' : ''}" onclick="document.getElementById('a_sheet').click()">${s.sheetPath ? 'Replace sheet' : 'Upload signature sheet'}</button><input id="a_sheet" type="file" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="uploadSheet(this.files[0]);this.value=''"><span class="mute" style="font-size:12.5px">PDF, JPG or PNG, up to 5 MB</span></div>`;
+    if (ui.sheetUrl && ui.sheetFor === s.id) h += `<div class="sheetprev" style="border:1px solid #e5e7f0;border-radius:12px;padding:8px;margin:8px 0;max-height:460px;overflow:auto;background:#fafaff">${/\.pdf$/i.test(s.sheetName || '') ? `<iframe src="${esc(ui.sheetUrl)}" style="width:100%;height:440px;border:0"></iframe>` : `<img src="${esc(ui.sheetUrl)}" alt="Signature sheet" style="max-width:100%;display:block">`}</div>`;
+    if (!fut) h += `<div class="row" style="align-items:flex-start"><textarea id="a_paste" rows="3" style="flex:1;min-width:240px" placeholder="Look at the signature sheet above, then type the roll numbers of everyone who signed, e.g. A01, A05, B12 (commas, spaces or new lines)"></textarea>
       <button class="btn" onclick="pasteRolls()">Mark these present</button></div>`;
     h += divChips(ui.adiv, "ui.adiv=this.dataset.d;render()", d => d === 'All' ? e.length : e.filter(x => x.batch === d).length);
     h += `<div class="row"><input id="a_q" placeholder="Search roll or name" value="${esc(ui.aq)}" oninput="ui.aq=this.value;keepFocus('a_q',this)" style="min-width:240px">
@@ -1332,7 +1355,13 @@ async function uploadSheet(f) {
   const r = await sb.from('sessions').update({ sheet_path:path, sheet_name:f.name }).eq('id', s.id);
   if (r.error) { await sb.storage.from('signature-sheets').remove([path]); return alert(/column|schema cache/i.test(r.error.message) ? DB_UPDATE_MSG : r.error.message); }
   if (old) await sb.storage.from('signature-sheets').remove([old]);
-  await loadAll(); render(); toast('Signature sheet saved.');
+  await loadAll(); await showSheet(); toast('Signature sheet saved. Type the roll numbers of the students who signed and click Mark these present.'); const pb = document.getElementById('a_paste'); if (pb) pb.focus();
+}
+async function showSheet() {
+  const s = mod().sessions.find(x => x.id === ui.sessId);
+  const { data, error } = await sb.storage.from('signature-sheets').createSignedUrl(s.sheetPath, 300);
+  if (error) return alert('Could not open the file: ' + error.message);
+  ui.sheetUrl = data.signedUrl; ui.sheetFor = s.id; render();
 }
 async function viewSheet() {
   const s = mod().sessions.find(x => x.id === ui.sessId);
