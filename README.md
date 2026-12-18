@@ -63,3 +63,6 @@ Training modules now have a faculty type (Internal / External); sessions have in
 
 ## Hard-copy application form
 `assets/internship-application-form.pdf` and the editable `assets/internship-application-form.docx` (built by `forms/build-docx.js`; PDF source: `forms/internship-application-form.html`) is the printable Internship / OJT application form: student, company and internship details, documents attached, student declaration, and an IIPC office-use verification block. It is linked on the student Internship page and the coordinator Internships page. To change it, edit the HTML and re-export to PDF from Chrome (A4 portrait).
+
+## Bulk link
+Users page, **Ready to link**: accounts whose typed roll number (ignoring case and spaces) matches exactly one unlinked student are listed with ticks. Accounts whose name looks different are left unticked. **Link selected students** links them in one go. Accounts with a duplicate claim, unknown roll, blank roll, or an already-linked student are listed under **Needs your check** and are linked by hand.

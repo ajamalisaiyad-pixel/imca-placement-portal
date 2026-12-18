@@ -136,6 +136,8 @@
     table.mcards td { flex-wrap:wrap; min-width:0; overflow-wrap:anywhere; } table.mcards td > * { min-width:0; max-width:100%; } table.mcards td div { min-width:0 !important; max-width:100%; }
     table.mcards td .mute { display:block; text-align:right; } table.mcards td[data-l="Decision"] { flex-direction:column; align-items:stretch; text-align:left; } table.mcards td[data-l="Decision"]::before { flex:none; }
     table.mcards td[data-l="Decision"] .row { justify-content:flex-start; }
+    table.mcards td, table.mcards th { white-space:normal; }
+    table.mcards .mv { flex:1 1 0; min-width:0; overflow-wrap:anywhere; text-align:right; }
     table.mcards tr.mfull { display:table-row; } .scroll:has(table.mcards), .tablewrap:has(table.mcards) { border:0; overflow:visible; }
   }
   @media (max-width:900px) {
@@ -467,7 +469,7 @@ function mobileTables() {
     const hs = [...t.querySelectorAll('tr:first-child > th')].map(h => h.textContent.trim());
     if (hs.length < 4) return;
     t.classList.add('mcards');
-    t.querySelectorAll('tr').forEach(tr => { if (tr.children.length === hs.length) [...tr.children].forEach((td, i) => { if (td.tagName === 'TD') td.setAttribute('data-l', hs[i]); }); else tr.classList.add('mfull'); });
+    t.querySelectorAll('tr').forEach(tr => { if (tr.children.length === hs.length) [...tr.children].forEach((td, i) => { if (td.tagName === 'TD') { td.setAttribute('data-l', hs[i]); if (!td.children.length && td.textContent.trim()) td.innerHTML = '<span class="mv">' + td.innerHTML + '</span>'; } }); else tr.classList.add('mfull'); });
   });
 }
 
@@ -873,8 +875,55 @@ function vUsers() {
     return `<tr><td>${person(u.full_name || u.email, u.claimed_roll ? 'Says roll: ' + u.claimed_roll : '')}</td><td>${esc(u.email)}</td><td>${u.id === me.id ? `<span class="pill">${esc(u.role)} (you)</span>` :
       `<select onchange="setRole('${u.id}',this.value)">${['student', 'trainer', 'coordinator'].map(r => `<option ${r === u.role ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td><td>${link}</td><td>${rst}</td></tr>`;
   }).join('');
-  return `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +
+  return vLinkPlan() + `<div class="card"><h2>Users</h2><p class="mute">Everyone who creates an account appears here as a student. <b>Link</b> each student account to the right student record, so they see only their own attendance and scores. Set visiting faculty to <b>Trainer</b>, then assign them to a module. The first account (you) is the coordinator.</p>` +
     (db.users.length ? `<datalist id="freeStudents">${free.map(s => `<option value="${esc(s.roll)} - ${esc(s.name)}"></option>`).join('')}</datalist><div class="scroll"><table><tr><th>Name</th><th>Email</th><th>Role</th><th>Linked student record</th><th></th></tr>${rows}</table></div>` : empty('No users.')) + `</div>`;
+}
+const nr = s => String(s || '').toUpperCase().replace(/\s+/g, '');
+const nameWords = s => String(s || '').toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 3);
+const nameOverlap = (a, b) => { const x = nameWords(a), y = new Set(nameWords(b)); return x.some(w => y.has(w)); };
+function linkPlan() {
+  const byN = {}; db.students.forEach(s => (byN[nr(s.roll)] = byN[nr(s.roll)] || []).push(s));
+  const pend = db.users.filter(u => u.role === 'student' && !u.roll), claims = {};
+  pend.forEach(u => { const k = nr(u.claimed_roll); if (k) (claims[k] = claims[k] || []).push(u); });
+  const ready = [], check = [];
+  pend.forEach(u => {
+    const k = nr(u.claimed_roll), m = byN[k] || [];
+    if (!k) return check.push({ u, why:'No roll number was given' });
+    if (!m.length) return check.push({ u, why:'No student in the list has this roll number' });
+    if (m.length > 1) return check.push({ u, why:'More than one student matches this roll number' });
+    if (m[0].linked) return check.push({ u, why:m[0].name + ' is already linked to another account' });
+    if (claims[k].length > 1) return check.push({ u, why:'Another account also claims this roll number' });
+    ready.push({ u, st:m[0], same:nameOverlap(u.full_name || u.email, m[0].name) });
+  });
+  return { ready, check };
+}
+function vLinkPlan() {
+  const { ready, check } = linkPlan();
+  if (!ready.length && !check.length) return '';
+  let h = '';
+  if (ready.length) h += `<div class="card"><h2>Ready to link <span class="pill">${ready.length}</span></h2><p class="mute" style="margin-top:0">These accounts typed a roll number that matches exactly one student who is not linked yet. Check that each account name looks like the student's name, then link them all at once. Accounts whose name looks different are left unticked for you to check.</p>
+    <div class="scroll"><table><tr><th><input type="checkbox" id="bl_all" checked onchange="document.querySelectorAll('.bl').forEach(c => c.checked = this.checked)" title="Select all"></th><th>Account name</th><th>Email</th><th>Roll typed</th><th>Student record</th><th></th></tr>` +
+    ready.map(r => `<tr><td><input type="checkbox" class="bl" data-u="${esc(r.u.id)}" data-r="${esc(r.st.roll)}" ${r.same ? 'checked' : ''}></td><td>${esc(r.u.full_name || '-')}</td><td>${esc(r.u.email)}</td><td>${esc(r.u.claimed_roll)}</td><td>${person(r.st.name, r.st.roll + (r.st.batch ? ' · ' + r.st.batch : ''))}</td><td>${r.same ? '' : '<span class="pill" style="background:#fef3c7;color:#b45309">Name differs, check</span>'}</td></tr>`).join('') +
+    `</table></div><div class="row" style="margin:12px 0 0"><button class="btn" onclick="linkMany()">Link selected students</button></div></div>`;
+  if (check.length) h += `<div class="card"><h2>Needs your check <span class="pill">${check.length}</span></h2><p class="mute" style="margin-top:0">These cannot be linked automatically. Link them by hand in the list below, or ask the student to sign up again with the correct roll number.</p>
+    <div class="scroll"><table><tr><th>Account name</th><th>Email</th><th>Roll typed</th><th>Why</th></tr>${check.map(c => `<tr><td>${esc(c.u.full_name || '-')}</td><td>${esc(c.u.email)}</td><td>${esc(c.u.claimed_roll || '-')}</td><td>${esc(c.why)}</td></tr>`).join('')}</table></div></div>`;
+  return h;
+}
+async function linkMany() {
+  const picks = [...document.querySelectorAll('.bl:checked')].map(c => ({ id:c.dataset.u, roll:c.dataset.r }));
+  if (!picks.length) return alert('Tick the students you want to link.');
+  if (!confirm('Link ' + picks.length + ' student account' + (picks.length === 1 ? '' : 's') + ' to their student records?')) return;
+  const failed = []; let done = 0;
+  const one = async p => {
+    const a = await sb.from('profiles').update({ roll:p.roll }).eq('id', p.id);
+    if (a.error) return failed.push(p.roll + ': ' + a.error.message);
+    const b = await sb.from('students').update({ user_id:p.id }).eq('roll', p.roll);
+    if (b.error) { await sb.from('profiles').update({ roll:null }).eq('id', p.id); return failed.push(p.roll + ': ' + b.error.message); }
+    done++;
+  };
+  for (let i = 0; i < picks.length; i += 8) await Promise.all(picks.slice(i, i + 8).map(one));
+  await loadAll(); render();
+  alert(done + ' linked.' + (failed.length ? '\n' + failed.length + ' could not be linked:\n' + failed.slice(0, 5).join('\n') : ''));
 }
 async function linkUser(id) {
   const roll = document.getElementById('lk_' + id).value.split(' - ')[0].trim();
