@@ -78,3 +78,7 @@ Users page, **Ready to link**: accounts whose typed roll number (ignoring case a
 - **Signature sheet**: attach a PDF/JPG/PNG scan to each session (private bucket `signature-sheets`, coordinator and the module's own trainer only).
 - **Attendance page**: percentage per module and division, students below the minimum (default 75%), and an Excel download in the same layout as the sheet.
 - Percentages count only sessions that have been marked. Run `supabase/run-this-once.sql` again to get the new columns and bucket (`patch-7-attendance.sql`).
+
+## Student report card
+
+A printable one-page report card per student (A4 portrait, university logo): student details, internship status, attendance per module with overall result against the minimum (75%), test results, session-wise attendance, remarks and signature lines. Coordinator: Students page, **Report card** on a row, or **Report cards for these N** for the filtered list (for example one division). Student: **View and print my report card** on My records. Use the browser print window and choose Save as PDF to keep a copy.

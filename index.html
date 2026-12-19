@@ -116,7 +116,11 @@
   .sheet .sec { margin-top:14px; } .sheet .sec h3 { margin:0 0 4px; font-size:14px; } .sheet tr.tot td { font-weight:700; background:#f5f6fb; }
   .sheet .sigs { display:flex; justify-content:space-between; gap:20px; margin-top:46px; } .sheet .sigs div { flex:1; text-align:center; border-top:1px solid #111; padding-top:6px; font-size:12.5px; }
   .sheet .foot { margin-top:16px; font-size:11px; color:#444; }
+  .sheet.rc { min-width:700px; max-width:794px; margin:0 auto 22px; } .sheet.rc .rg { display:grid; grid-template-columns:1fr 1fr; gap:0 18px; }
+  .sheet .ok { color:#0b7a53; font-weight:700; } .sheet .no { color:#c0243c; font-weight:700; }
+  @page card { size:A4 portrait; margin:12mm; }
   @media print {
+    .sheet.rc { page:card; page-break-after:always; margin:0; max-width:none; min-width:0; } .sheet.rc:last-child { page-break-after:auto; }
     @page { size:A4 landscape; margin:10mm; }
     html, body { background:#fff !important; } aside, .page-h, .noprint, #toasts { display:none !important; }
     .shell { display:block !important; } main { padding:0 !important; } .enter { animation:none !important; }
@@ -170,7 +174,7 @@ const MOD_STATUS = ['Upcoming','Ongoing','Completed'];
 let sb = null, me = null;
 let db = { students:[], modules:[], users:[], windows:[], internships:[], companies:[] };
 const isStaffUrl = () => new URLSearchParams(location.search).has('admin') || location.pathname.replace(/\/+$/, '').endsWith('/admin');
-const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75, adiv:'All', aq:'', amod:null, sheetUrl:null, sheetFor:null };
+const ui = { showAddUser:false, editUser:null, editStu:null, rtype:'All', rmod:'All', rfrom:'', rto:'', div:'All', sstat:'All', sacc:'All', page:0, showAdd:false, ddiv:'All', idiv:'All', itab:'apps', ifilter:'Pending', applying:false, mode:isStaffUrl() ? 'staff' : 'student', authView:'login', view:null, modId:null, sessId:null, testId:null, q:'', threshold:75, card:null, adiv:'All', aq:'', amod:null, sheetUrl:null, sheetFor:null };
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -453,15 +457,15 @@ const TITLES = {
   account:['Account', 'Your sign-in details and password']
 };
 async function refresh() { try { await loadAll(); render(); toast('Data updated'); } catch (e) { alert(e.message); } }
-function setView(v) { ui.view = v; render(); }
+function setView(v) { ui.view = v; ui.card = null; render(); }
 function render() {
   document.body.className = '';
   document.getElementById('nav').innerHTML = views().map(([k, l, i]) => `<button class="${ui.view === k ? 'on' : ''}" onclick="setView('${k}')">${ico(i)}<span>${l}</span></button>`).join('');
   document.getElementById('who').innerHTML = `${av(me.full_name || me.email)}<div class="nm">${esc(me.full_name || me.email)}<span class="rl">${esc(me.role)}</span></div><button title="Sign out" onclick="logout()">${ico('logout', 17)}</button>`;
-  const t = TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
+  const t = ui.card ? ['Report card', 'Attendance, scores and placement details'] : TITLES[ui.view] || ['', ''], title = ui.view === 'modules' && me.role === 'trainer' ? ['My modules', 'Your classes: sessions, attendance and scores'] : t;
   const entering = ui.shown !== ui.view; ui.shown = ui.view;
   document.getElementById('app').innerHTML = `<div class="${entering ? 'enter' : ''}"><div class="page-h"><div><h1>${title[0]}</h1><p>${title[1]}</p></div>${ui.view === 'account' ? '' : `<button class="btn alt" onclick="refresh()">Refresh</button>`}</div>` +
-    ({ dashboard:vDash, students:vStudents, modules:vModules, attendance:vAttendance, users:vUsers, data:vData, mine:vMine, internships:vInterns, reports:vReports, account:vAccount })[ui.view]() + `</div>`;
+    (ui.card ? vCards : { dashboard:vDash, students:vStudents, modules:vModules, attendance:vAttendance, users:vUsers, data:vData, mine:vMine, internships:vInterns, reports:vReports, account:vAccount }[ui.view])() + `</div>`;
   mobileTables();
 }
 /* On phones, wide tables become one card per row (labels come from the header row). */
@@ -502,6 +506,7 @@ function vMine() {
     <div class="stat"><i class="ic c4">${ico('users')}</i><div><b style="font-size:19px">${esc(s.batch || '-')}</b><span>Batch (${esc(s.batchType)})</span></div></div>
     <div class="stat"><i class="ic c3">${ico('book')}</i><div><b style="font-size:19px">${esc(s.cgpa || '-')}</b><span>CGPA</span></div></div>
     <div class="stat"><i class="ic c2">${ico('check')}</i><div><b style="font-size:19px">${esc(s.status)}</b><span>Placement status</span></div></div></div>`;
+  h += `<div class="row"><button class="btn" onclick="openCards(['${esc(s.roll)}'])">View and print my report card</button></div>`;
   if (!db.modules.length) return h + `<div class="card">${empty('No training modules for your batch yet.')}</div>`;
   db.modules.forEach(m => {
     const a = attPct(m, s.roll), sc = avgScore(m, s.roll);
@@ -511,6 +516,43 @@ function vMine() {
     if (m.tests.length) h += `<div class="scroll"><table><tr><th>Test</th><th>Date</th><th>Marks</th></tr>${m.tests.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.date)}</td><td>${t.scores[s.roll] === undefined ? '-' : t.scores[s.roll] + ' / ' + t.max}</td></tr>`).join('')}</table></div>`;
     h += `</div>`;
   });
+  return h;
+}
+
+
+/* ---------- Student report card ---------- */
+function openCards(rolls) { ui.card = rolls; render(); window.scrollTo(0, 0); }
+function vCards() {
+  const list = ui.card.map(r => db.students.find(x => x.roll === r)).filter(Boolean);
+  return `<div class="row noprint"><button class="btn alt" onclick="ui.card=null;render()">Back</button><button class="btn" onclick="window.print()">Print or save as PDF</button><span class="mute" style="font-size:13px">${list.length} report card${list.length === 1 ? '' : 's'}, one page each. In the print window, choose "Save as PDF" as the printer to keep a copy.</span></div><div class="sheetwrap">` + (list.length ? list.map(cardFor).join('') : empty('No student selected.')) + `</div>`;
+}
+function cardFor(s) {
+  const mods = db.modules.filter(m => enrolled(m).some(x => x.roll === s.roll)), th = ui.threshold;
+  let held = 0, got = 0;
+  const att = mods.map(m => { const ms = m.sessions.filter(isMarked), g = ms.filter(x => x.att[s.roll]).length; held += ms.length; got += g; return { m, ms, g, pct:ms.length ? Math.round(100 * g / ms.length) : null }; });
+  const all = held ? Math.round(100 * got / held) : null, ints = db.internships.filter(i => i.roll === s.roll), it = ints[ints.length - 1];
+  const verdict = p => p === null ? '-' : p >= th ? '<span class="ok">Satisfactory</span>' : `<span class="no">Below ${th}%</span>`;
+  let h = `<div class="sheet rc"><div class="rh"><img src="assets/logo.png" alt="LJ University"><div><div class="u">${UNI.name}</div><div>${UNI.inst}</div><div>${UNI.cell}</div></div></div>
+    <div class="rtitle"><b>Student Progress Report Card</b></div>
+    <table class="meta"><tr><td>Student name</td><td colspan="3"><b>${esc(s.name)}</b></td></tr>
+    <tr><td>Roll number</td><td>${esc(s.roll)}</td><td>Enrolment no.</td><td>${esc(s.enrolment || '-')}</td></tr>
+    <tr><td>Division</td><td>${esc(s.batch || '-')}</td><td>Batch type</td><td>${esc(s.batchType || '-')}</td></tr>
+    <tr><td>Contact no.</td><td>${esc(s.phone || '-')}</td><td>Email</td><td>${esc(s.email || '-')}</td></tr>
+    <tr><td>CGPA</td><td>${esc(s.cgpa || '-')}</td><td>Backlogs</td><td>${esc(s.backlogs === '' || s.backlogs === undefined ? '-' : s.backlogs)}</td></tr>
+    <tr><td>Placement status</td><td>${esc(s.status)}</td><td>Internship / OJT</td><td>${it ? esc(it.company) + (it.role ? ' (' + esc(it.role) + ')' : '') + ' - ' + esc(it.status) : 'No application'}</td></tr></table>
+    <div class="sec"><h3>1. Attendance summary</h3>`;
+  h += att.length ? `<table><tr><th>Module</th><th>Faculty</th><th>Held</th><th>Present</th><th>Absent</th><th>Attendance</th><th>Result</th></tr>` +
+    att.map(a => `<tr><td>${esc(a.m.name)}</td><td>${esc(a.m.trainer || '-')} (${esc(a.m.facultyType)})</td><td>${a.ms.length}</td><td>${a.g}</td><td>${a.ms.length - a.g}</td><td>${a.pct === null ? '-' : a.pct + '%'}</td><td>${verdict(a.pct)}</td></tr>`).join('') +
+    `<tr class="tot"><td colspan="2">Overall</td><td>${held}</td><td>${got}</td><td>${held - got}</td><td>${all === null ? '-' : all + '%'}</td><td>${verdict(all)}</td></tr></table>` : `<p>No training modules for this student yet.</p>`;
+  h += `</div>`;
+  const trows = []; mods.forEach(m => m.tests.forEach(t => { const v = t.scores[s.roll]; if (v !== undefined) trows.push(`<tr><td>${esc(m.name)}</td><td>${esc(t.name)}</td><td>${esc(dmy(t.date))}</td><td>${v}</td><td>${t.max}</td><td>${t.max ? Math.round(100 * v / t.max) + '%' : '-'}</td></tr>`); }));
+  h += `<div class="sec"><h3>2. Test results</h3>` + (trows.length ? `<table><tr><th>Module</th><th>Test</th><th>Date</th><th>Marks</th><th>Out of</th><th>Percentage</th></tr>${trows.join('')}</table>` : `<p>No test results yet.</p>`) + `</div>`;
+  h += `<div class="sec"><h3>3. Session-wise attendance</h3>`;
+  const any = att.filter(a => a.ms.length);
+  h += any.length ? any.map(a => `<p style="margin:6px 0 2px"><b>${esc(a.m.name)}</b></p><table><tr><th>Date</th><th>Session</th><th>Time</th><th>Attendance</th></tr>${a.ms.map(x => `<tr><td>${esc(dmy(x.date))}</td><td>${esc(x.topic)}</td><td>${x.inTime ? esc(tm(x.inTime)) + (x.outTime ? ' - ' + esc(tm(x.outTime)) : '') : '-'}</td><td>${x.att[s.roll] ? '<span class="ok">Present</span>' : '<span class="no">Absent</span>'}</td></tr>`).join('')}</table>`).join('') : `<p>No attendance has been marked yet.</p>`;
+  h += `</div><div class="sec"><h3>4. Remarks</h3><p>${all === null ? 'Attendance has not started yet.' : all >= th ? 'Attendance is satisfactory (minimum required ' + th + '%).' : 'Attendance is below the minimum required ' + th + '%. The student should attend the remaining sessions regularly.'}</p></div>
+    <div class="sigs"><div>Class coordinator</div><div>IIPC Faculty Coordinator</div><div>Director, Training and Placement<br>${esc(UNI.director)}</div></div>
+    <div class="foot">Generated on ${dmy(today())} from the IMCA Placement and Training Portal. Attendance is counted only for sessions that have been marked.</div></div>`;
   return h;
 }
 
@@ -783,12 +825,13 @@ function vStudents() {
   h += `<div class="row"><input placeholder="Search roll, name, enrolment or phone" value="${esc(ui.q)}" oninput="ui.q=this.value;ui.page=0;renderKeep(this)" style="min-width:310px">
     <select onchange="setFilter('sstat',this.value)"><option value="All">Any placement status</option>${STATUSES.map(x => `<option ${ui.sstat === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <select onchange="setFilter('sacc',this.value)">${['All', 'Linked', 'Not linked'].map(x => `<option value="${x}" ${ui.sacc === x ? 'selected' : ''}>${x === 'All' ? 'Any account' : x === 'Linked' ? 'Has a linked account' : 'No linked account'}</option>`).join('')}</select>
+    <button class="btn alt" ${list.length ? '' : 'disabled'} onclick="openCards(filteredStudents().map(x => x.roll))">Report cards for these ${list.length}</button>
     ${filtered ? `<a class="lnk" onclick="ui.div='All';ui.sstat='All';ui.sacc='All';ui.q='';ui.page=0;render()">Clear filters</a>` : ''}</div>`;
   h += rows.length ? `<div class="scroll"><table><tr><th>Roll</th><th>Name</th><th>Division</th><th>Contact</th><th>CGPA</th><th>Backlogs</th><th>Account</th><th>Status</th><th>Actions</th></tr>` +
     rows.map(s => `<tr><td>${esc(s.roll)}</td><td>${person(s.name, s.enrolment)}</td><td>${esc(s.batch)}${s.batchType === 'OJT' ? ' <span class="pill">OJT</span>' : ''}</td><td>${esc(s.phone)}${s.email ? '<br><span class="mute" style="font-size:12px">' + esc(s.email) + '</span>' : ''}</td><td>${esc(s.cgpa)}</td><td>${esc(s.backlogs)}</td>
       <td>${s.linked ? '<span class="pill" style="background:#e6f8f0;color:#0b7a53">Linked</span>' : (s.email ? `<button class="btn alt" style="padding:5px 10px;font-size:12.5px" data-r="${esc(s.roll)}" onclick="createLogin(this.dataset.r)">Create login</button>` : '<span class="mute">Not linked</span>')}</td>
       <td><select class="st" data-r="${esc(s.roll)}" data-s="${esc(s.status)}" onchange="this.dataset.s=this.value;setStatus(this.dataset.r,this.value)">${STATUSES.map(x => `<option ${x === s.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-      <td><div class="row" style="margin:0"><button class="btn alt" style="padding:6px 12px;font-size:13px" data-r="${esc(s.roll)}" onclick="ui.editStu=this.dataset.r;render();window.scrollTo(0,0)">Edit</button><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></div></td></tr>`).join('') + `</table></div>
+      <td><div class="row" style="margin:0"><button class="btn alt" style="padding:6px 12px;font-size:13px" data-r="${esc(s.roll)}" onclick="openCards([this.dataset.r])">Report card</button><button class="btn alt" style="padding:6px 12px;font-size:13px" data-r="${esc(s.roll)}" onclick="ui.editStu=this.dataset.r;render();window.scrollTo(0,0)">Edit</button><button class="btn del" data-r="${esc(s.roll)}" onclick="delStudent(this.dataset.r)">Delete</button></div></td></tr>`).join('') + `</table></div>
     <div class="row" style="margin:12px 0 0;justify-content:space-between"><span class="mute" style="font-size:13px">Showing ${ui.page * pageSize() + 1} to ${ui.page * pageSize() + rows.length} of ${list.length}</span>
     <span class="row" style="margin:0"><button class="btn alt" ${ui.page === 0 ? 'disabled' : ''} onclick="ui.page--;render()">Previous</button><span class="mute" style="font-size:13px">Page ${ui.page + 1} of ${pages}</span><button class="btn alt" ${ui.page >= pages - 1 ? 'disabled' : ''} onclick="ui.page++;render()">Next</button></span></div>` : empty(db.students.length ? 'No student matches these filters.' : 'No students yet. Upload your Excel list above.');
   return h + `</div>`;
