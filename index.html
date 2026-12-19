@@ -1096,7 +1096,11 @@ function parseAttendance(rows) {
     students.push({ roll, name:cell(r, cName).replace(/\s+/g, ' '), div:cell(r, cDiv), enrol:en, row:r });
   });
   const isP = v => v === 1 || v === true || /^(1|p|y|yes|present)$/i.test(String(v).trim());
-  used.forEach(m => m.cols.forEach(c => { c.present = new Set(students.filter(s => isP(s.row[c.j])).map(s => s.roll)); }));
+  used.forEach(m => {
+    const by = {};
+    m.cols.forEach(c => { const pr = students.filter(s => isP(s.row[c.j])).map(s => s.roll); if (by[c.date]) pr.forEach(r => by[c.date].present.add(r)); else by[c.date] = { j:c.j, date:c.date, present:new Set(pr) }; });
+    m.cols = Object.values(by);
+  });
   return { students, mods:used, skipped };
 }
 function importAttendance(file) {
@@ -1114,8 +1118,11 @@ function importAttendance(file) {
       if (s.div && s.div !== o.batch) ch.batch = s.div;
       if (s.enrol && !o.enrolment) ch.enrolment = s.enrol;
       return Object.keys(ch).length ? { roll:o.roll, ch } : null; }).filter(Boolean);
+    const claimed = new Set();
     const plan = P.mods.map(m => {
-      const n = m.name.toLowerCase(), ex = db.modules.find(x => { const y = x.name.toLowerCase(); return y === n || y.includes(n) || n.includes(y); });
+      const n = m.name.toLowerCase().trim(), free = db.modules.filter(x => !claimed.has(x.id));
+      const ex = free.find(x => x.name.toLowerCase().trim() === n) || free.find(x => { const y = x.name.toLowerCase().trim(); return y.length >= 3 && n.length >= 3 && (y.includes(n) || n.includes(y)); });
+      if (ex) claimed.add(ex.id);
       const cols = m.cols.map(c => ({ ...c, s:ex ? ex.sessions.find(z => z.date === c.date) : null, marks:c.present.size > 0 }));
       return { m, ex, cols };
     });
@@ -1164,8 +1171,10 @@ function importAttendance(file) {
           P.students.forEach(s => { const have = cur[rollOf[s.roll]]; if (c.present.has(s.roll)) { if (have !== true) out.push({ session_id:sid, roll:rollOf[s.roll], present:true }); } else if (have === undefined) out.push({ session_id:sid, roll:rollOf[s.roll], present:false }); });
           lastMod = mid; lastSess = sid;
         }
-        for (let i = 0; i < out.length; i += 500) { const r = await sb.from('attendance').upsert(out.slice(i, i + 500)); if (r.error) throw r.error; }
-        nrows += out.length;
+        const uniq = new Map(); out.forEach(o => { const k = o.session_id + '|' + o.roll, e = uniq.get(k); if (!e || (o.present && !e.present)) uniq.set(k, o); });
+        const fin = [...uniq.values()];
+        for (let i = 0; i < fin.length; i += 500) { const r = await sb.from('attendance').upsert(fin.slice(i, i + 500)); if (r.error) throw r.error; }
+        nrows += fin.length;
       }
       await loadAll();
       if (lastMod) { ui.modId = lastMod; ui.sessId = null; }
